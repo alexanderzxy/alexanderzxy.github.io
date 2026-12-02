@@ -14,7 +14,7 @@
   // Default fallback profile until content/profile.json resolves
   const DATA = {
     profile: {
-      name: 'alexanderzxy',
+      name: 'Vesper',
       themeName: '曜环 · Astrolabe',
       handle: '@alexanderzxy',
       tagline: '实时图形、系统工程与安静的数字器物',
