@@ -53,6 +53,7 @@
   const btnPortalTheme = $('#btn-portal-theme');
   const btnInnerTheme = $('#btn-inner-theme');
   const editorialShell = $('#editorial-shell');
+  const editorialHeader = $('.editorial-header');
   const editorialMain = $('#editorial-main');
   const readProgress = $('#read-progress');
   const articleToc = $('#article-toc');
@@ -693,6 +694,17 @@
     }
   });
 
+  // Scroll-activated subtle 1px header hairline on editorial pages
+  window.addEventListener(
+    'scroll',
+    () => {
+      if (editorialHeader && body.classList.contains('is-editorial')) {
+        editorialHeader.classList.toggle('is-scrolled', window.scrollY > 12);
+      }
+    },
+    { passive: true }
+  );
+
   // ---- Navigation & Coordinated Dive Transitions ----
   let isTransitioning = false;
   let currentRouteType = 'portal';
@@ -809,6 +821,7 @@
       scrollCleanup();
       scrollCleanup = null;
     }
+    if (editorialHeader) editorialHeader.classList.remove('is-scrolled');
     readProgress.classList.remove('is-active');
     readProgress.style.width = '0%';
     articleToc.classList.remove('is-visible');
@@ -937,6 +950,7 @@
         byYear.get(y).push(n);
       });
 
+      let rowIdx = 0;
       archiveRoot.innerHTML = Array.from(byYear.entries())
         .map(
           ([year, items]) => `
@@ -947,7 +961,7 @@
                 .map(
                   (item) => `
                 <li>
-                  <a href="#/notes/${item.slug}" class="archive-row">
+                  <a href="#/notes/${item.slug}" class="archive-row" style="--i: ${rowIdx++}">
                     <div class="archive-row-left">
                       <span class="archive-title">${escapeHtml(item.title)}</span>
                       <span class="archive-meta-sub">
@@ -1115,8 +1129,8 @@
               ? `<div class="empty-state">暂无项目，待后续补充。可在 <code>content/projects/</code> 下新增 Markdown 文件。</div>`
               : DATA.projects
                   .map(
-                    (proj) => `
-                  <article class="project-row">
+                    (proj, pIdx) => `
+                  <article class="project-row" style="--i: ${pIdx}">
                     <div>
                       <div class="project-row-head">
                         <a href="#/projects/${proj.slug}"><h2 class="project-title">${escapeHtml(proj.title)}</h2></a>

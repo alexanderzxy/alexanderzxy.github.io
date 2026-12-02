@@ -137,11 +137,12 @@ body.is-diving .portal-ui {
   width: 22px;
   height: 22px;
   color: var(--portal-accent);
-  transition: transform 480ms var(--ease-spring);
+  transition: transform 480ms var(--ease-spring), filter 320ms ease;
 }
 
 .brand-mark:hover .brand-emblem {
   transform: rotate(90deg) scale(1.06);
+  filter: drop-shadow(0 0 8px rgba(94, 212, 216, 0.55));
 }
 
 .portal-telemetry {

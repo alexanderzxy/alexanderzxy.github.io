@@ -252,12 +252,18 @@ void main() {
         float arcInner = 1.0 - smoothstep(fw * 0.5, fw * 1.6, abs(r - 3.66));
         float arcOuter = 1.0 - smoothstep(fw * 0.5, fw * 1.6, abs(r - 4.18));
         float rotTheta = theta + uTime * 0.015;
-        float tickZone = smoothstep(3.66, 3.68, r) * smoothstep(3.76, 3.74, r);
-        float ticks = tickZone * smoothstep(0.965, 0.996, cos(rotTheta * 36.0));
-        float majorZone = smoothstep(3.64, 3.66, r) * smoothstep(3.88, 3.86, r);
-        float majorTicks = majorZone * smoothstep(0.9975, 0.9998, cos(rotTheta * 4.0));
 
-        float astrolabe = (arcInner * 0.065 + arcOuter * 0.032 + ticks * 0.055 + majorTicks * 0.18) * (0.85 + 0.85 * uAccentBoost);
+        // Seamless watchmaker hairline ticks using linear sin zero-crossings (zero blocky thickness)
+        float angW = clamp(fwidth(rotTheta), 0.0012, 0.014);
+        float tickZone = smoothstep(3.66, 3.675, r) * smoothstep(3.75, 3.735, r);
+        float minorLine = 1.0 - smoothstep(angW * 6.0, angW * 16.0, abs(sin(rotTheta * 18.0)));
+        float ticks = tickZone * minorLine;
+
+        float majorZone = smoothstep(3.64, 3.655, r) * smoothstep(3.90, 3.885, r);
+        float majorLine = 1.0 - smoothstep(angW * 1.4, angW * 3.4, abs(sin(rotTheta * 2.0)));
+        float majorTicks = majorZone * majorLine;
+
+        float astrolabe = (arcInner * 0.068 + arcOuter * 0.034 + ticks * 0.062 + majorTicks * 0.24) * (0.85 + 0.85 * uAccentBoost);
         mainRingCol += mix(ICE_WHITE, CYAN, 0.72) * astrolabe * mix(0.35, 1.0, shadow);
 
         // 3 Subtle Orbital Anchor Beacons synced with Notes / Projects / About
@@ -317,13 +323,17 @@ void main() {
       }
     }
 
-    vec3 darkSide = vec3(0.0022, 0.0042, 0.0095);
-    vec3 litBody  = mix(vec3(0.045, 0.11, 0.21), vec3(0.32, 0.46, 0.58), bands * 0.55 + 0.22);
+    vec3 darkSide = vec3(0.0020, 0.0040, 0.0092);
+    vec3 litBody  = mix(vec3(0.038, 0.098, 0.195), vec3(0.24, 0.39, 0.52), bands * 0.58 + 0.20);
     vec3 planetCol = mix(darkSide, litBody, diffuse * pShadow);
 
+    // Subtle Cassini-style ring-shine bounce light across the planet's equatorial dark side
+    float ringShine = exp(-abs(localP.y) * 3.8) * (1.0 - diffuse * 0.72) * (0.35 + 0.65 * fresnel);
+    planetCol += mix(vec3(0.04, 0.14, 0.26), CYAN, 0.48) * ringShine * 0.11;
+
     float limbSun = smoothstep(-0.32, 0.76, ndl);
-    planetCol += mix(CYAN, ICE_WHITE, 0.30) * fresnel * (0.08 + 1.15 * limbSun) * (0.95 + 0.42 * uAccentBoost);
-    planetCol += WARM_GOLD * pow(max(ndl, 0.0), 5.0) * 0.18 * pShadow;
+    planetCol += mix(CYAN, ICE_WHITE, 0.28) * fresnel * (0.10 + 1.12 * limbSun) * (0.95 + 0.42 * uAccentBoost);
+    planetCol += WARM_GOLD * pow(max(ndl, 0.0), 5.2) * 0.15 * pShadow;
 
     col = planetCol;
   }
@@ -713,9 +723,9 @@ void main() {
       this.mainBasis = makeTiltBasis(0.42, -0.24);
       this.secBasis = makeTiltBasis(-0.56, 0.44);
 
-      this.defaultCam = { yaw: 0.44, pitch: 0.36, dist: 9.6 };
-      this.cam = { yaw: 0.44, pitch: 0.36, dist: 9.6 };
-      this.camTarget = { yaw: 0.44, pitch: 0.36, dist: 9.6 };
+      this.defaultCam = { yaw: 0.44, pitch: 0.36, dist: 10.0 };
+      this.cam = { yaw: 0.44, pitch: 0.36, dist: 10.0 };
+      this.camTarget = { yaw: 0.44, pitch: 0.36, dist: 10.0 };
       this.camVel = { yaw: 0, pitch: 0 };
 
       // Navigation hover intent + 3 orbital anchor beacon weights
@@ -1410,8 +1420,11 @@ void main() {
 
       const aspect = this.width / Math.max(this.height, 1);
       const liveFov = this.fovY + this.diveProgress * 0.24;
+      // Subtle downward LookAt target lifts the planetary ring to the upper-middle golden ratio,
+      // leaving pure obsidian negative space for the bottom dock and whisper hint.
+      const lookTargetY = lerp(-0.36, 0.0, this.diveProgress);
       mat4Perspective(this.projMat, liveFov, aspect, 0.1, 120.0);
-      mat4LookAt(this.viewMat, this.camPos, [0, 0, 0], [0, 1, 0]);
+      mat4LookAt(this.viewMat, this.camPos, [0, lookTargetY, 0], [0, 1, 0]);
       mat4Multiply(this.viewProjMat, this.projMat, this.viewMat);
 
       this.camRight[0] = this.viewMat[0]; this.camRight[1] = this.viewMat[4]; this.camRight[2] = this.viewMat[8];

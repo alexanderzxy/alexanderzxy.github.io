@@ -155,6 +155,36 @@ html[data-color-mode="light"] .icon-moon { display: block; }
 html[data-color-mode="dark"] .icon-sun { display: block; }
 html[data-color-mode="dark"] .icon-moon { display: none; }
 
+/* Glacier-Cyan Text Selection */
+::selection {
+  background: rgba(94, 212, 216, 0.28);
+  color: inherit;
+}
+
+/* Whisper-Thin Custom Scrollbars */
+html {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(126, 143, 163, 0.26) transparent;
+}
+
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(126, 143, 163, 0.24);
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(94, 212, 216, 0.48);
+}
+
 /* View Transition Circular Theme Ripple */
 ::view-transition-old(root),
 ::view-transition-new(root) {

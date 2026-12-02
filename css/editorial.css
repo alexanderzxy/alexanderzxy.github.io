@@ -8,15 +8,21 @@
   display: none;
   min-height: 100dvh;
   flex-direction: column;
-  background: var(--surface);
+  background-color: var(--surface);
+  background-image: radial-gradient(ellipse 68% 260px at 50% 0%, rgba(20, 145, 155, 0.045), transparent 72%);
+  background-repeat: no-repeat;
   color: var(--ink);
+}
+
+html[data-color-mode="dark"] .editorial-shell {
+  background-image: radial-gradient(ellipse 68% 280px at 50% 0%, rgba(94, 212, 216, 0.058), transparent 72%);
 }
 
 body.is-editorial .editorial-shell {
   display: flex;
 }
 
-/* 2px Glacier Cyan Reading Progress Bar */
+/* 2px Glacier Cyan Reading Progress Bar with Soft Glow */
 .read-progress {
   position: fixed;
   top: 0;
@@ -24,17 +30,22 @@ body.is-editorial .editorial-shell {
   height: 2px;
   width: 0%;
   background: var(--accent);
+  box-shadow: 0 0 8px rgba(20, 145, 155, 0.32);
   z-index: 60;
   pointer-events: none;
   opacity: 0;
   transition: opacity 200ms ease;
 }
 
+html[data-color-mode="dark"] .read-progress {
+  box-shadow: 0 0 10px rgba(94, 212, 216, 0.60);
+}
+
 .read-progress.is-active {
   opacity: 1;
 }
 
-/* Borderless Sticky Header */
+/* Borderless Sticky Header (reveals ultra-fine hairline only after scrolling) */
 .editorial-header {
   position: sticky;
   top: 0;
@@ -42,6 +53,17 @@ body.is-editorial .editorial-shell {
   background: var(--header-glass);
   backdrop-filter: blur(20px) saturate(130%);
   -webkit-backdrop-filter: blur(20px) saturate(130%);
+  border-bottom: 1px solid transparent;
+  transition: border-color 240ms ease, box-shadow 240ms ease;
+}
+
+.editorial-header.is-scrolled {
+  border-bottom-color: var(--hairline);
+  box-shadow: 0 6px 24px rgba(10, 16, 28, 0.04);
+}
+
+html[data-color-mode="dark"] .editorial-header.is-scrolled {
+  box-shadow: 0 8px 28px rgba(2, 6, 14, 0.34);
 }
 
 .editorial-header-inner {
@@ -79,6 +101,7 @@ body.is-editorial .editorial-shell {
 
 .editorial-brand:hover .brand-emblem {
   transform: rotate(90deg);
+  filter: drop-shadow(0 0 6px rgba(94, 212, 216, 0.45));
 }
 
 .editorial-nav {
@@ -321,7 +344,20 @@ body.is-editorial .editorial-shell {
   gap: var(--sp-5);
   padding: 12px var(--sp-3);
   border-radius: var(--r-md);
+  animation: row-stagger-in 340ms var(--ease-spring) both;
+  animation-delay: calc(min(var(--i, 0), 10) * 28ms);
   transition: background-color 180ms ease, transform 240ms var(--ease-spring);
+}
+
+@keyframes row-stagger-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 .archive-row:hover {
@@ -390,6 +426,8 @@ body.is-editorial .editorial-shell {
   padding: var(--sp-5);
   margin: 0 calc(var(--sp-5) * -1);
   border-radius: var(--r-lg);
+  animation: row-stagger-in 360ms var(--ease-spring) both;
+  animation-delay: calc(min(var(--i, 0), 8) * 32ms);
   transition: background-color 200ms ease;
 }
 
@@ -645,11 +683,37 @@ body.is-editorial .editorial-shell {
 }
 
 .prose h2 {
+  position: relative;
   margin: var(--sp-12) 0 var(--sp-4);
   font-size: 19px;
   font-weight: 600;
   color: var(--ink);
   scroll-margin-top: 88px;
+}
+
+.prose h2::before {
+  content: '§';
+  position: absolute;
+  left: -22px;
+  top: 1px;
+  font-size: 15px;
+  font-weight: 400;
+  color: var(--accent);
+  opacity: 0;
+  transform: translateX(4px);
+  transition: opacity 200ms ease, transform 240ms var(--ease-spring);
+  pointer-events: none;
+}
+
+.prose h2:hover::before {
+  opacity: 0.65;
+  transform: translateX(0);
+}
+
+@media (max-width: 900px) {
+  .prose h2::before {
+    display: none;
+  }
 }
 
 .prose h3 {
