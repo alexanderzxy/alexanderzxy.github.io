@@ -32,6 +32,36 @@ body.is-editorial .portal-stage {
   cursor: grabbing;
 }
 
+/* Graceful WebGL2 Fallback */
+.webgl-fallback {
+  display: none;
+  position: absolute;
+  inset: 0;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(circle at 50% 48%, #0E1D33 0%, #060A12 68%);
+  pointer-events: none;
+}
+
+body.is-webgl-fallback .astrolabe-canvas {
+  display: none;
+}
+
+body.is-webgl-fallback .webgl-fallback {
+  display: flex;
+}
+
+.fallback-astrolabe {
+  width: min(74vw, 440px);
+  height: auto;
+  animation: fallback-spin 60s linear infinite;
+}
+
+@keyframes fallback-spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
 .stage-vignette {
   position: absolute;
   inset: 0;
@@ -58,7 +88,13 @@ body.is-diving .dive-veil {
   position: absolute;
   inset: 0;
   pointer-events: none;
+  animation: portal-hud-in 520ms var(--ease-spring) both;
   transition: opacity 260ms var(--ease-spring), transform 340ms var(--ease-spring);
+}
+
+@keyframes portal-hud-in {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
 }
 
 body.is-diving .portal-ui {

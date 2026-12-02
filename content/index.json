@@ -1,12 +1,101 @@
 {
+  "generatedAt": "2026-12-02T13:54:49.100Z",
   "notes": [
-    "content/notes/clean-particles-and-karis-bloom.md",
-    "content/notes/quiet-interfaces-90-10-rule.md",
-    "content/notes/keplerian-orbits-in-200-lines.md",
-    "content/notes/safe-triangle-hover-intent.md",
-    "content/notes/digital-garden-longevity.md"
+    {
+      "slug": "clean-particles-and-karis-bloom",
+      "path": "content/notes/clean-particles-and-karis-bloom.md",
+      "title": "为什么粒子系统的「干净」比「数量」更难",
+      "category": "Graphics",
+      "date": "2026-11-18",
+      "updated": "2026-11-24",
+      "readingTime": "3 分钟",
+      "tags": [
+        "WebGL2",
+        "Bloom",
+        "GLSL",
+        "抗锯齿"
+      ],
+      "summary": "从单像素荧光闪烁与 Kawase 网格噪点出发，拆解面积守恒高斯点精灵与 13-tap Karis Average 降采样泛光管线。"
+    },
+    {
+      "slug": "quiet-interfaces-90-10-rule",
+      "path": "content/notes/quiet-interfaces-90-10-rule.md",
+      "title": "克制的界面：论 90% 留白与 10% 信号",
+      "category": "Design",
+      "date": "2026-10-04",
+      "updated": "2026-10-12",
+      "readingTime": "1 分钟",
+      "tags": [
+        "界面设计",
+        "排版",
+        "动效",
+        "极简"
+      ],
+      "summary": "为什么去掉卡片边框、分割线与冗余阴影之后，信息反而更容易被读懂？关于无边框排版与阻尼弹簧微交互的思考。"
+    },
+    {
+      "slug": "keplerian-orbits-in-200-lines",
+      "path": "content/notes/keplerian-orbits-in-200-lines.md",
+      "title": "在浏览器里用 200 行写一个开普勒轨道模拟器",
+      "category": "Graphics",
+      "date": "2026-08-22",
+      "updated": "2026-08-25",
+      "readingTime": "1 分钟",
+      "tags": [
+        "物理模拟",
+        "Velocity Verlet",
+        "天体力学"
+      ],
+      "summary": "为什么点击释放的星尘流星不会越转越飞出去？聊聊辛积分（Velocity Verlet）与软化引力势在交互粒子中的妙用。"
+    },
+    {
+      "slug": "safe-triangle-hover-intent",
+      "path": "content/notes/safe-triangle-hover-intent.md",
+      "title": "安全三角与延迟意图：好菜单为何从不打断你",
+      "category": "Systems",
+      "date": "2026-06-15",
+      "updated": "2026-06-19",
+      "readingTime": "1 分钟",
+      "tags": [
+        "微交互",
+        "Safe Triangle",
+        "前端工程"
+      ],
+      "summary": "实现桌面端双栏悬浮预览菜单时，如何用几何向量叉积判断指针意图，彻底告别斜向移动误触切换分类的挫败感。"
+    },
+    {
+      "slug": "digital-garden-longevity",
+      "path": "content/notes/digital-garden-longevity.md",
+      "title": "数字花园的长期主义：写给五年后的自己",
+      "category": "Essays",
+      "date": "2026-03-09",
+      "updated": "2026-03-09",
+      "readingTime": "1 分钟",
+      "tags": [
+        "随笔",
+        "数字花园",
+        "Markdown"
+      ],
+      "summary": "不依赖重型构建链路与第三方平台算法，用最朴素的 Markdown 文件与原生 Web 技术守住一方属于自己的安静角落。"
+    }
   ],
   "projects": [
-    "content/projects/astrolabe-webgl.md"
+    {
+      "slug": "astrolabe-webgl",
+      "path": "content/projects/astrolabe-webgl.md",
+      "title": "alexanderzxy.github.io",
+      "category": "WebGL2",
+      "date": "2026-12",
+      "status": "Active",
+      "stack": [
+        "WebGL2",
+        "GLSL ES 3.0",
+        "Velocity Verlet",
+        "Markdown"
+      ],
+      "demoUrl": "#/",
+      "repoUrl": "https://github.com/alexanderzxy/alexanderzxy.github.io",
+      "summary": "当前这座个人主页本身：零构建依赖的纯原生 WebGL2 行星环粒子舞台、13-tap Karis 抗噪泛光管线与纯 Markdown 内容引擎。"
+    }
   ]
 }

@@ -1,0 +1,40 @@
+name: Sync Markdown Index & RSS
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'content/notes/**/*.md'
+      - 'content/projects/**/*.md'
+      - 'content/profile.json'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-index:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Generate content/index.json, rss.xml, sitemap.xml
+        run: node scripts/build-index.mjs
+
+      - name: Commit updated index if changed
+        run: |
+          if [ -n "$(git status --porcelain content/index.json rss.xml sitemap.xml)" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add content/index.json rss.xml sitemap.xml
+            git commit -m "chore: auto-sync Markdown index & RSS [skip ci]"
+            git push
+          else
+            echo "Index is already up to date."
+          fi

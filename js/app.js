@@ -1,7 +1,7 @@
 /**
  * ============================================================================
- *  APP CONTROLLER — Markdown Content Loader, Portal HUD, Safe-Triangle Popover,
- *  Dive Transitions, View-Transition Theme Ripple, & Borderless Editorial Views
+ *  APP CONTROLLER v2 — Lazy Markdown Loader, Global Cmd+K Command Palette,
+ *  Safe-Triangle Popover, Dive Transitions, Theme Ripple, Lightbox & On-Demand KaTeX
  * ============================================================================
  */
 (function () {
@@ -11,7 +11,6 @@
   const $ = (sel, root = document) => root.querySelector(sel);
   const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
 
-  // Default fallback profile until content/profile.json resolves
   const DATA = {
     profile: {
       name: 'Vesper',
@@ -31,6 +30,9 @@
     loaded: false
   };
 
+  // In-memory cache for lazily fetched Markdown bodies
+  const markdownHtmlCache = new Map();
+
   // DOM References
   const body = document.body;
   const canvas = $('#astrolabe-canvas');
@@ -44,6 +46,8 @@
   const menuLeft = $('#portal-menu-left');
   const menuRight = $('#portal-menu-right');
   const intentControls = $('#intent-controls');
+  const btnPortalCmd = $('#btn-portal-cmd');
+  const btnInnerCmd = $('#btn-inner-cmd');
   const btnResetOrbit = $('#btn-reset-orbit');
   const btnPause = $('#btn-pause');
   const btnPortalTheme = $('#btn-portal-theme');
@@ -55,17 +59,32 @@
   const tocList = $('#toc-list');
   const tocIndicator = $('#toc-indicator');
 
+  // Command Palette DOM
+  const cmdPalette = $('#cmd-palette');
+  const cmdInput = $('#cmd-input');
+  const cmdResults = $('#cmd-results');
+
+  // Image Lightbox DOM
+  const imgLightbox = $('#img-lightbox');
+  const lightboxImg = $('#lightbox-img');
+  const lightboxCaption = $('#lightbox-caption');
+
   function slugFromPath(filePath) {
-    return String(filePath)
-      .split('/')
-      .pop()
-      .replace(/\.md$/i, '');
+    return String(filePath).split('/').pop().replace(/\.md$/i, '');
   }
 
   function ensureArray(val) {
     if (Array.isArray(val)) return val;
     if (typeof val === 'string' && val.trim()) return [val.trim()];
     return [];
+  }
+
+  function escapeHtml(str) {
+    return String(str || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
   }
 
   function hydrateProfileChrome() {
@@ -78,8 +97,8 @@
     }
   }
 
-  // ---- Async Zero-Build Markdown Content Loader ----
-  async function loadAllContent() {
+  // ---- Metadata-First Index Loader + Lazy Markdown Body Fetch ----
+  async function loadManifestOnly() {
     try {
       const [profileRes, indexRes] = await Promise.all([
         fetch('content/profile.json', { cache: 'no-cache' }),
@@ -87,79 +106,147 @@
       ]);
 
       if (profileRes.ok) {
-        const profileJson = await profileRes.json();
-        Object.assign(DATA.profile, profileJson);
+        Object.assign(DATA.profile, await profileRes.json());
       }
 
       const manifest = indexRes.ok ? await indexRes.json() : { notes: [], projects: [] };
-      const notePaths = ensureArray(manifest.notes);
-      const projectPaths = ensureArray(manifest.projects);
+      const rawNotes = ensureArray(manifest.notes);
+      const rawProjects = ensureArray(manifest.projects);
 
-      const [rawNotes, rawProjects] = await Promise.all([
-        Promise.all(
-          notePaths.map(async (path) => {
-            const res = await fetch(path, { cache: 'no-cache' });
-            if (!res.ok) return null;
-            const text = await res.text();
-            const { meta, body: mdBody } = MD.parseFrontmatter(text);
-            const slug = meta.slug || slugFromPath(path);
-            return {
-              slug,
-              path,
-              title: meta.title || slug,
-              category: meta.category || 'Notes',
-              date: meta.date || '2026-01-01',
-              updated: meta.updated || meta.date || '',
-              readingTime: meta.readingTime || MD.estimateReadingTime(mdBody),
-              tags: ensureArray(meta.tags),
-              summary: meta.summary || '',
-              markdown: mdBody,
-              html: MD.renderMarkdown(mdBody)
+      // Support BOTH lightweight metadata objects (zero extra fetches on boot)
+      // AND plain string paths (backward-compatible manual edits)
+      const resolveEntry = async (entry, type) => {
+        if (typeof entry === 'string') {
+          const res = await fetch(entry, { cache: 'no-cache' });
+          if (!res.ok) return null;
+          const text = await res.text();
+          const { meta, body: mdBody } = MD.parseFrontmatter(text);
+          const slug = meta.slug || slugFromPath(entry);
+          const html = MD.renderMarkdown(mdBody);
+          markdownHtmlCache.set(entry, { html, readingTime: meta.readingTime || MD.estimateReadingTime(mdBody) });
+          return type === 'note'
+            ? {
+                slug, path: entry,
+                title: meta.title || slug,
+                category: meta.category || 'Notes',
+                date: meta.date || '2026-01-01',
+                updated: meta.updated || meta.date || '',
+                readingTime: meta.readingTime || MD.estimateReadingTime(mdBody),
+                tags: ensureArray(meta.tags),
+                summary: meta.summary || ''
+              }
+            : {
+                slug, path: entry,
+                title: meta.title || slug,
+                category: meta.category || 'Projects',
+                date: meta.date || '2026-01',
+                status: meta.status || 'Active',
+                stack: ensureArray(meta.stack),
+                demoUrl: meta.demoUrl || '',
+                repoUrl: meta.repoUrl || '',
+                summary: meta.summary || ''
+              };
+        }
+        return type === 'note'
+          ? {
+              slug: entry.slug || slugFromPath(entry.path),
+              path: entry.path,
+              title: entry.title || entry.slug,
+              category: entry.category || 'Notes',
+              date: entry.date || '2026-01-01',
+              updated: entry.updated || entry.date || '',
+              readingTime: entry.readingTime || '3 分钟',
+              tags: ensureArray(entry.tags),
+              summary: entry.summary || ''
+            }
+          : {
+              slug: entry.slug || slugFromPath(entry.path),
+              path: entry.path,
+              title: entry.title || entry.slug,
+              category: entry.category || 'Projects',
+              date: entry.date || '2026-01',
+              status: entry.status || 'Active',
+              stack: ensureArray(entry.stack),
+              demoUrl: entry.demoUrl || '',
+              repoUrl: entry.repoUrl || '',
+              summary: entry.summary || ''
             };
-          })
-        ),
-        Promise.all(
-          projectPaths.map(async (path) => {
-            const res = await fetch(path, { cache: 'no-cache' });
-            if (!res.ok) return null;
-            const text = await res.text();
-            const { meta, body: mdBody } = MD.parseFrontmatter(text);
-            const slug = meta.slug || slugFromPath(path);
-            return {
-              slug,
-              path,
-              title: meta.title || slug,
-              category: meta.category || 'Projects',
-              date: meta.date || '2026-01',
-              status: meta.status || 'Active',
-              stack: ensureArray(meta.stack),
-              demoUrl: meta.demoUrl || '',
-              repoUrl: meta.repoUrl || '',
-              summary: meta.summary || '',
-              markdown: mdBody,
-              html: MD.renderMarkdown(mdBody)
-            };
-          })
-        )
+      };
+
+      const [notes, projects] = await Promise.all([
+        Promise.all(rawNotes.map((e) => resolveEntry(e, 'note'))),
+        Promise.all(rawProjects.map((e) => resolveEntry(e, 'project')))
       ]);
 
-      DATA.notes = rawNotes
-        .filter(Boolean)
-        .sort((a, b) => String(b.date).localeCompare(String(a.date)));
-      DATA.projects = rawProjects
-        .filter(Boolean)
-        .sort((a, b) => String(b.date).localeCompare(String(a.date)));
+      DATA.notes = notes.filter(Boolean).sort((a, b) => String(b.date).localeCompare(String(a.date)));
+      DATA.projects = projects.filter(Boolean).sort((a, b) => String(b.date).localeCompare(String(a.date)));
     } catch (err) {
-      console.error('Failed to load Markdown content:', err);
+      console.error('Failed to load site manifest:', err);
     } finally {
       DATA.loaded = true;
       hydrateProfileChrome();
     }
   }
 
-  const contentReady = loadAllContent();
+  async function fetchMarkdownHtml(item) {
+    if (!item || !item.path) return '';
+    if (markdownHtmlCache.has(item.path)) {
+      return markdownHtmlCache.get(item.path).html;
+    }
+    try {
+      const res = await fetch(item.path, { cache: 'no-cache' });
+      if (!res.ok) return '<p>无法加载 Markdown 正文。</p>';
+      const text = await res.text();
+      const { meta, body: mdBody } = MD.parseFrontmatter(text);
+      const html = MD.renderMarkdown(mdBody);
+      const readingTime = meta.readingTime || MD.estimateReadingTime(mdBody);
+      markdownHtmlCache.set(item.path, { html, readingTime });
+      item.readingTime = readingTime;
+      return html;
+    } catch (err) {
+      console.error('Failed to fetch markdown:', item.path, err);
+      return '<p>加载文章时出现网络错误。</p>';
+    }
+  }
 
-  // ---- Color Mode Management (Circular View-Transition Ripple) ----
+  const contentReady = loadManifestOnly();
+
+  // ---- On-Demand KaTeX Math Loader (0KB cost when no math is present) ----
+  let katexPromise = null;
+  function renderMathIfPresent(rootEl) {
+    const mathNodes = $$('.math-inline, .math-block', rootEl);
+    if (mathNodes.length === 0) return;
+
+    if (!katexPromise) {
+      katexPromise = new Promise((resolve) => {
+        if (window.katex) { resolve(window.katex); return; }
+        const link = document.createElement('link');
+        link.rel = 'stylesheet';
+        link.href = 'https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css';
+        document.head.appendChild(link);
+
+        const script = document.createElement('script');
+        script.src = 'https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js';
+        script.onload = () => resolve(window.katex);
+        script.onerror = () => resolve(null);
+        document.head.appendChild(script);
+      });
+    }
+
+    katexPromise.then((katex) => {
+      if (!katex) return;
+      mathNodes.forEach((node) => {
+        const tex = node.getAttribute('data-tex');
+        if (!tex) return;
+        const displayMode = node.classList.contains('math-block');
+        try {
+          katex.render(tex, node, { displayMode, throwOnError: false });
+        } catch (_) {}
+      });
+    });
+  }
+
+  // ---- Color Mode Management ----
   function getColorMode() {
     return document.documentElement.getAttribute('data-color-mode') === 'dark' ? 'dark' : 'light';
   }
@@ -179,7 +266,9 @@
       return;
     }
 
-    const rect = triggerEl.getBoundingClientRect();
+    const rect = triggerEl
+      ? triggerEl.getBoundingClientRect()
+      : { left: window.innerWidth / 2, top: window.innerHeight / 2, width: 0, height: 0 };
     const x = rect.left + rect.width / 2;
     const y = rect.top + rect.height / 2;
     const maxR = Math.hypot(Math.max(x, window.innerWidth - x), Math.max(y, window.innerHeight - y));
@@ -187,9 +276,7 @@
     document.documentElement.style.setProperty('--vt-y', `${y}px`);
     document.documentElement.style.setProperty('--vt-r', `${maxR}px`);
 
-    document.startViewTransition(() => {
-      applyColorMode(next);
-    });
+    document.startViewTransition(() => applyColorMode(next));
   }
 
   // ---- WebGL2 Engine Init ----
@@ -225,7 +312,7 @@
   }
 
   // ---- Safe Triangle Split-Pane Desktop Popover ----
-  let popoverSection = null; // 'notes' | 'projects' | null
+  let popoverSection = null;
   let activeCategory = '全部';
   let openTimer = null;
   let closeTimer = null;
@@ -241,9 +328,7 @@
     const d1 = sign(p, a, b);
     const d2 = sign(p, b, c);
     const d3 = sign(p, c, a);
-    const hasNeg = d1 < 0 || d2 < 0 || d3 < 0;
-    const hasPos = d1 > 0 || d2 > 0 || d3 > 0;
-    return !(hasNeg && hasPos);
+    return !((d1 < 0 || d2 < 0 || d3 < 0) && (d1 > 0 || d2 > 0 || d3 > 0));
   }
 
   function isMovingTowardRightPane(curr) {
@@ -251,18 +336,14 @@
     const prev = pointerTrail[0];
     if (curr.x <= prev.x + 1) return false;
     const rightRect = menuRight.getBoundingClientRect();
-    const topLeft = { x: rightRect.left, y: rightRect.top - 14 };
-    const bottomLeft = { x: rightRect.left, y: rightRect.bottom + 14 };
-    return pointInTriangle(curr, prev, topLeft, bottomLeft);
+    return pointInTriangle(curr, prev, { x: rightRect.left, y: rightRect.top - 14 }, { x: rightRect.left, y: rightRect.bottom + 14 });
   }
 
   function buildPopoverCategories(section) {
     const list = section === 'notes' ? DATA.notes : DATA.projects;
     const counts = new Map();
     counts.set('全部', list.length);
-    list.forEach((item) => {
-      counts.set(item.category, (counts.get(item.category) || 0) + 1);
-    });
+    list.forEach((item) => counts.set(item.category, (counts.get(item.category) || 0) + 1));
     return Array.from(counts.entries());
   }
 
@@ -305,15 +386,12 @@
     $$('.menu-cat-btn', menuLeft).forEach((btn) => {
       const selectCat = () => {
         const nextCat = btn.getAttribute('data-cat');
-        if (nextCat && nextCat !== activeCategory) {
-          renderPopover(section, nextCat);
-        }
+        if (nextCat && nextCat !== activeCategory) renderPopover(section, nextCat);
       };
 
       btn.addEventListener('mouseenter', (e) => {
         clearTimeout(switchTimer);
-        const curr = { x: e.clientX, y: e.clientY };
-        if (isMovingTowardRightPane(curr)) {
+        if (isMovingTowardRightPane({ x: e.clientX, y: e.clientY })) {
           switchTimer = setTimeout(selectCat, 280);
         } else {
           selectCat();
@@ -344,9 +422,7 @@
   function scheduleClosePopover() {
     clearTimeout(openTimer);
     clearTimeout(closeTimer);
-    closeTimer = setTimeout(() => {
-      closePopoverNow();
-    }, 240);
+    closeTimer = setTimeout(() => closePopoverNow(), 240);
   }
 
   function closePopoverNow() {
@@ -392,33 +468,223 @@
     (e) => {
       pointerTrail.push({ x: e.clientX, y: e.clientY });
       if (pointerTrail.length > 4) pointerTrail.shift();
-
       if (body.classList.contains('is-portal')) {
         const distCorner = Math.hypot(window.innerWidth - e.clientX, window.innerHeight - e.clientY);
-        intentControls.classList.toggle('is-awake', distCorner < 190);
+        intentControls.classList.toggle('is-awake', distCorner < 210);
       }
     },
     { passive: true }
   );
 
-  // Portal Controls
+  // ---- Global Cmd+K Command Palette ----
+  let cmdOpen = false;
+  let cmdFlatItems = [];
+  let cmdSelectedIdx = 0;
+
+  function buildCommandItems(q) {
+    const query = q.trim().toLowerCase();
+    const groups = [];
+
+    const matchNotes = DATA.notes.filter((n) => {
+      if (!query) return true;
+      return `${n.title} ${n.category} ${n.tags.join(' ')} ${n.summary}`.toLowerCase().includes(query);
+    });
+    if (matchNotes.length) {
+      groups.push({
+        label: 'Notes 笔记',
+        items: matchNotes.slice(0, 6).map((n) => ({
+          title: n.title,
+          meta: `${n.category} · ${n.date}`,
+          run: () => navigateTo(`#/notes/${n.slug}`)
+        }))
+      });
+    }
+
+    const matchProjects = DATA.projects.filter((p) => {
+      if (!query) return true;
+      return `${p.title} ${p.category} ${p.stack.join(' ')} ${p.summary}`.toLowerCase().includes(query);
+    });
+    if (matchProjects.length) {
+      groups.push({
+        label: 'Projects 作品',
+        items: matchProjects.slice(0, 4).map((p) => ({
+          title: p.title,
+          meta: `${p.status} · ${p.date}`,
+          run: () => navigateTo(`#/projects/${p.slug}`)
+        }))
+      });
+    }
+
+    const actions = [
+      { title: '返回曜环星空首页', meta: 'Portal', keywords: 'home portal 首页 星环', run: () => navigateTo('#/') },
+      { title: '浏览全部笔记归档', meta: 'Notes', keywords: 'notes 笔记 归档', run: () => navigateTo('#/notes') },
+      { title: '关于我与联系方式', meta: 'About', keywords: 'about 关于 简介', run: () => navigateTo('#/about') },
+      {
+        title: `切换为${getColorMode() === 'dark' ? '浅色雾纸' : '深色石板'}模式`,
+        meta: 'Theme',
+        keywords: 'theme dark light 主题 浅色 深色 暗夜',
+        run: () => toggleColorMode(currentRouteType === 'editorial' ? btnInnerTheme : btnPortalTheme, currentRouteType === 'editorial')
+      },
+      { title: '重置星环轨道视角', meta: 'R', keywords: 'reset orbit 重置 视角', run: () => engine.resetOrbit() },
+      {
+        title: '打开 GitHub 个人主页 ↗',
+        meta: 'External',
+        keywords: 'github 开源 源码',
+        run: () => window.open(DATA.profile.github || 'https://github.com/alexanderzxy', '_blank', 'noopener,noreferrer')
+      }
+    ].filter((a) => !query || `${a.title} ${a.meta} ${a.keywords}`.toLowerCase().includes(query));
+
+    if (actions.length) {
+      groups.push({ label: 'Actions 快捷指令', items: actions });
+    }
+    return groups;
+  }
+
+  function renderCmdResults(query) {
+    const groups = buildCommandItems(query);
+    cmdFlatItems = [];
+
+    if (groups.length === 0) {
+      cmdResults.innerHTML = `<div class="cmd-empty">没有找到与「${escapeHtml(query)}」匹配的内容</div>`;
+      return;
+    }
+
+    let idx = 0;
+    cmdResults.innerHTML = groups
+      .map((g) => {
+        const itemsHtml = g.items
+          .map((item) => {
+            const myIdx = idx++;
+            cmdFlatItems.push(item);
+            return `<button type="button" class="cmd-item ${myIdx === cmdSelectedIdx ? 'is-selected' : ''}" data-cmd-idx="${myIdx}" role="option">
+              <span class="cmd-item-title">${escapeHtml(item.title)}</span>
+              <span class="cmd-item-meta">${escapeHtml(item.meta)}</span>
+            </button>`;
+          })
+          .join('');
+        return `<div class="cmd-group-label">${escapeHtml(g.label)}</div>${itemsHtml}`;
+      })
+      .join('');
+
+    if (cmdSelectedIdx >= cmdFlatItems.length) cmdSelectedIdx = 0;
+    updateCmdSelection();
+
+    $$('.cmd-item', cmdResults).forEach((btn) => {
+      btn.addEventListener('mouseenter', () => {
+        cmdSelectedIdx = Number(btn.getAttribute('data-cmd-idx'));
+        updateCmdSelection();
+      });
+      btn.addEventListener('click', () => {
+        const item = cmdFlatItems[Number(btn.getAttribute('data-cmd-idx'))];
+        closeCmdPalette();
+        if (item) item.run();
+      });
+    });
+  }
+
+  function updateCmdSelection() {
+    $$('.cmd-item', cmdResults).forEach((btn, i) => {
+      btn.classList.toggle('is-selected', i === cmdSelectedIdx);
+      if (i === cmdSelectedIdx) btn.scrollIntoView({ block: 'nearest' });
+    });
+  }
+
+  async function openCmdPalette() {
+    if (!DATA.loaded) await contentReady;
+    closePopoverNow();
+    cmdOpen = true;
+    cmdSelectedIdx = 0;
+    cmdInput.value = '';
+    renderCmdResults('');
+    cmdPalette.classList.add('is-open');
+    cmdPalette.setAttribute('aria-hidden', 'false');
+    requestAnimationFrame(() => cmdInput.focus());
+  }
+
+  function closeCmdPalette() {
+    cmdOpen = false;
+    cmdPalette.classList.remove('is-open');
+    cmdPalette.setAttribute('aria-hidden', 'true');
+  }
+
+  cmdInput.addEventListener('input', () => {
+    cmdSelectedIdx = 0;
+    renderCmdResults(cmdInput.value);
+  });
+
+  cmdInput.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      if (cmdFlatItems.length) {
+        cmdSelectedIdx = (cmdSelectedIdx + 1) % cmdFlatItems.length;
+        updateCmdSelection();
+      }
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (cmdFlatItems.length) {
+        cmdSelectedIdx = (cmdSelectedIdx - 1 + cmdFlatItems.length) % cmdFlatItems.length;
+        updateCmdSelection();
+      }
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      const item = cmdFlatItems[cmdSelectedIdx];
+      closeCmdPalette();
+      if (item) item.run();
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      closeCmdPalette();
+    }
+  });
+
+  $$('[data-cmd-close]').forEach((el) => el.addEventListener('click', closeCmdPalette));
+  if (btnPortalCmd) btnPortalCmd.addEventListener('click', openCmdPalette);
+  if (btnInnerCmd) btnInnerCmd.addEventListener('click', openCmdPalette);
+
+  // ---- Image Lightbox ----
+  function openLightbox(src, alt) {
+    lightboxImg.src = src;
+    lightboxImg.alt = alt || '';
+    lightboxCaption.textContent = alt || '';
+    imgLightbox.classList.add('is-open');
+    imgLightbox.setAttribute('aria-hidden', 'false');
+  }
+
+  function closeLightbox() {
+    imgLightbox.classList.remove('is-open');
+    imgLightbox.setAttribute('aria-hidden', 'true');
+  }
+
+  imgLightbox.addEventListener('click', closeLightbox);
+
+  // ---- Controls & Global Shortcuts ----
   brandReset.addEventListener('click', () => engine.resetOrbit());
   btnResetOrbit.addEventListener('click', () => engine.resetOrbit());
-
   btnPause.addEventListener('click', () => {
     const paused = engine.togglePause();
     btnPause.setAttribute('aria-pressed', String(paused));
   });
-
   btnPortalTheme.addEventListener('click', () => toggleColorMode(btnPortalTheme, false));
   btnInnerTheme.addEventListener('click', () => toggleColorMode(btnInnerTheme, true));
 
   window.addEventListener('keydown', (e) => {
-    if (!body.classList.contains('is-portal')) return;
-    if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+      e.preventDefault();
+      if (cmdOpen) closeCmdPalette();
+      else openCmdPalette();
+      return;
+    }
+
     if (e.key === 'Escape') {
+      if (imgLightbox.classList.contains('is-open')) { closeLightbox(); return; }
+      if (cmdOpen) { closeCmdPalette(); return; }
       closePopoverNow();
-    } else if (e.key === 'r' || e.key === 'R') {
+      return;
+    }
+
+    if (cmdOpen || !body.classList.contains('is-portal')) return;
+    if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
+
+    if (e.key === 'r' || e.key === 'R') {
       engine.resetOrbit();
     } else if (e.code === 'Space') {
       e.preventDefault();
@@ -462,13 +728,10 @@
       body.classList.add('is-diving');
       engine.setDive(true, getColorMode());
 
-      await Promise.all([
-        contentReady,
-        new Promise((r) => setTimeout(r, 290))
-      ]);
+      await Promise.all([contentReady, new Promise((r) => setTimeout(r, 290))]);
 
       window.location.hash = hashUrl;
-      mountEditorialRoute(targetRoute);
+      await mountEditorialRoute(targetRoute);
       body.classList.remove('is-portal', 'is-diving');
       body.classList.add('is-editorial');
       $('#portal-stage').setAttribute('aria-hidden', 'true');
@@ -493,14 +756,12 @@
 
       requestAnimationFrame(() => {
         engine.setDive(false);
-        setTimeout(() => {
-          isTransitioning = false;
-        }, 320);
+        setTimeout(() => { isTransitioning = false; }, 320);
       });
     } else {
       if (!DATA.loaded) await contentReady;
       window.location.hash = hashUrl;
-      mountEditorialRoute(targetRoute);
+      await mountEditorialRoute(targetRoute);
       window.scrollTo({ top: 0, behavior: 'instant' });
     }
   }
@@ -531,7 +792,7 @@
       }
     } else {
       if (!DATA.loaded) await contentReady;
-      mountEditorialRoute(route);
+      await mountEditorialRoute(route);
       body.classList.remove('is-portal', 'is-diving');
       body.classList.add('is-editorial');
       $('#portal-stage').setAttribute('aria-hidden', 'true');
@@ -543,14 +804,6 @@
   });
 
   // ---- Editorial Renderers ----
-  function escapeHtml(str) {
-    return String(str)
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;');
-  }
-
   function teardownScrollEffects() {
     if (scrollCleanup) {
       scrollCleanup();
@@ -588,9 +841,15 @@
     $$('.spoiler', editorialMain).forEach((sp) => {
       sp.addEventListener('click', () => sp.classList.toggle('is-revealed'));
     });
+
+    $$('.prose-img', editorialMain).forEach((img) => {
+      img.addEventListener('click', () => openLightbox(img.src, img.alt));
+    });
+
+    renderMathIfPresent(editorialMain);
   }
 
-  function mountEditorialRoute(route) {
+  async function mountEditorialRoute(route) {
     teardownScrollEffects();
 
     if (route.view === 'notes') {
@@ -599,14 +858,14 @@
       renderNotesIndex(route.cat || '全部');
     } else if (route.view === 'note-detail') {
       updateInnerNavActive('notes');
-      renderNoteDetail(route.slug);
+      await renderNoteDetail(route.slug);
     } else if (route.view === 'projects') {
       updateInnerNavActive('projects');
       document.title = `Projects — ${DATA.profile.name}`;
       renderProjectsIndex();
     } else if (route.view === 'project-detail') {
       updateInnerNavActive('projects');
-      renderProjectDetail(route.slug);
+      await renderProjectDetail(route.slug);
     } else if (route.view === 'about') {
       updateInnerNavActive('about');
       document.title = `About — ${DATA.profile.name}`;
@@ -626,7 +885,7 @@
             <h1 class="page-title">Notes</h1>
             <span class="page-count" id="notes-count">${DATA.notes.length} 篇</span>
           </div>
-          <p class="page-subtitle">所有笔记直接由 <code>content/notes/*.md</code> 渲染，随时通过 Markdown 写作更新。</p>
+          <p class="page-subtitle">所有笔记直接由 <code>content/notes/*.md</code> 按需懒加载渲染，随时通过 Markdown 写作更新。</p>
         </header>
 
         <div class="notes-toolbar">
@@ -661,8 +920,7 @@
       const filtered = DATA.notes.filter((note) => {
         if (selectedCat !== '全部' && note.category !== selectedCat) return false;
         if (!q) return true;
-        const hay = `${note.title} ${note.summary} ${note.category} ${note.tags.join(' ')}`.toLowerCase();
-        return hay.includes(q);
+        return `${note.title} ${note.summary} ${note.category} ${note.tags.join(' ')}`.toLowerCase().includes(q);
       });
 
       countEl.textContent = `${filtered.length} 篇`;
@@ -726,7 +984,7 @@
     drawList();
   }
 
-  function renderNoteDetail(slug) {
+  async function renderNoteDetail(slug) {
     const idx = DATA.notes.findIndex((n) => n.slug === slug);
     const note = idx >= 0 ? DATA.notes[idx] : DATA.notes[0];
     if (!note) {
@@ -737,6 +995,9 @@
     document.title = `${note.title} — ${DATA.profile.name}`;
     const prevNote = idx > 0 ? DATA.notes[idx - 1] : null;
     const nextNote = idx >= 0 && idx < DATA.notes.length - 1 ? DATA.notes[idx + 1] : null;
+
+    // Lazy-fetch .md body (cached in memory after first visit)
+    const htmlBody = await fetchMarkdownHtml(note);
 
     editorialMain.innerHTML = `
       <article class="view-enter">
@@ -761,7 +1022,7 @@
             : ''
         }
 
-        <div class="prose">${note.html}</div>
+        <div class="prose">${htmlBody}</div>
 
         <nav class="detail-pager" aria-label="相邻文章">
           ${
@@ -817,9 +1078,7 @@
       if (headings.length > 0) {
         let activeIdx = 0;
         for (let i = 0; i < headings.length; i++) {
-          if (headings[i].getBoundingClientRect().top <= 140) {
-            activeIdx = i;
-          }
+          if (headings[i].getBoundingClientRect().top <= 140) activeIdx = i;
         }
         const links = $$('.toc-link', tocList);
         links.forEach((l, i) => l.classList.toggle('is-active', i === activeIdx));
@@ -847,7 +1106,7 @@
             <h1 class="page-title">Projects</h1>
             <span class="page-count">${DATA.projects.length} 项</span>
           </div>
-          <p class="page-subtitle">独立打磨的实时图形实验、前端微交互原语与安静的小工具。</p>
+          <p class="page-subtitle">聚合个人开源仓库、独立交互 Demo 与实验作品。</p>
         </header>
 
         <div class="project-list">
@@ -855,39 +1114,39 @@
             DATA.projects.length === 0
               ? `<div class="empty-state">暂无项目，待后续补充。可在 <code>content/projects/</code> 下新增 Markdown 文件。</div>`
               : DATA.projects
-            .map(
-              (proj) => `
-            <article class="project-row">
-              <div>
-                <div class="project-row-head">
-                  <a href="#/projects/${proj.slug}"><h2 class="project-title">${escapeHtml(proj.title)}</h2></a>
-                  <span class="project-status">${escapeHtml(proj.status)}</span>
-                </div>
-                <p class="project-desc">${escapeHtml(proj.summary)}</p>
-                <div class="project-stack">
-                  <span>${escapeHtml(proj.date)}</span>
-                  ${proj.stack.length ? `<span>·</span><span>${proj.stack.map((s) => escapeHtml(s)).join(' · ')}</span>` : ''}
-                </div>
-              </div>
-              <div class="project-actions">
-                <a href="#/projects/${proj.slug}" class="pill-btn is-primary">项目说明</a>
-                ${proj.demoUrl ? `<a href="${escapeHtml(proj.demoUrl)}" class="pill-btn">在线体验</a>` : ''}
-                ${
-                  proj.repoUrl
-                    ? `<a href="${escapeHtml(proj.repoUrl)}" target="_blank" rel="noopener noreferrer" class="pill-btn">GitHub ↗</a>`
-                    : ''
-                }
-              </div>
-            </article>`
-            )
-            .join('')
+                  .map(
+                    (proj) => `
+                  <article class="project-row">
+                    <div>
+                      <div class="project-row-head">
+                        <a href="#/projects/${proj.slug}"><h2 class="project-title">${escapeHtml(proj.title)}</h2></a>
+                        <span class="project-status">${escapeHtml(proj.status)}</span>
+                      </div>
+                      <p class="project-desc">${escapeHtml(proj.summary)}</p>
+                      <div class="project-stack">
+                        <span>${escapeHtml(proj.date)}</span>
+                        ${proj.stack.length ? `<span>·</span><span>${proj.stack.map((s) => escapeHtml(s)).join(' · ')}</span>` : ''}
+                      </div>
+                    </div>
+                    <div class="project-actions">
+                      <a href="#/projects/${proj.slug}" class="pill-btn is-primary">项目说明</a>
+                      ${proj.demoUrl ? `<a href="${escapeHtml(proj.demoUrl)}" class="pill-btn">在线体验</a>` : ''}
+                      ${
+                        proj.repoUrl
+                          ? `<a href="${escapeHtml(proj.repoUrl)}" target="_blank" rel="noopener noreferrer" class="pill-btn">GitHub ↗</a>`
+                          : ''
+                      }
+                    </div>
+                  </article>`
+                  )
+                  .join('')
           }
         </div>
       </div>
     `;
   }
 
-  function renderProjectDetail(slug) {
+  async function renderProjectDetail(slug) {
     const idx = DATA.projects.findIndex((p) => p.slug === slug);
     const proj = idx >= 0 ? DATA.projects[idx] : DATA.projects[0];
     if (!proj) {
@@ -898,6 +1157,7 @@
     document.title = `${proj.title} — ${DATA.profile.name}`;
     const prevProj = idx > 0 ? DATA.projects[idx - 1] : null;
     const nextProj = idx >= 0 && idx < DATA.projects.length - 1 ? DATA.projects[idx + 1] : null;
+    const htmlBody = await fetchMarkdownHtml(proj);
 
     editorialMain.innerHTML = `
       <article class="view-enter">
@@ -921,7 +1181,7 @@
             : ''
         }
 
-        <div class="prose">${proj.html}</div>
+        <div class="prose">${htmlBody}</div>
 
         <div class="project-actions" style="margin-top: 32px;">
           ${proj.demoUrl ? `<a href="${escapeHtml(proj.demoUrl)}" class="pill-btn is-primary">打开体验</a>` : ''}
@@ -976,7 +1236,7 @@
           <div class="kv-value">${escapeHtml(p.name)}（${escapeHtml(p.tagline)}）</div>
 
           <div class="kv-label">Theme</div>
-          <div class="kv-value">${escapeHtml(p.themeName)} — 纯原生 WebGL2 行星环粒子舞台与零构建 Markdown 阅读壳。</div>
+          <div class="kv-value">${escapeHtml(p.themeName)} — 纯原生 WebGL2 行星环粒子导引台与按需加载 Markdown 阅读壳。</div>
 
           <div class="kv-label">About</div>
           <div class="kv-value">${escapeHtml(p.bio)}</div>
@@ -1018,7 +1278,7 @@
     const initialRoute = parseRoute(window.location.hash);
     if (initialRoute.view !== 'portal') {
       await contentReady;
-      mountEditorialRoute(initialRoute);
+      await mountEditorialRoute(initialRoute);
       body.classList.remove('is-portal');
       body.classList.add('is-editorial');
       $('#portal-stage').setAttribute('aria-hidden', 'true');

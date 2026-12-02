@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0">
+  <channel>
+    <title>Vesper — Astrolabe</title>
+    <link>https://alexanderzxy.github.io/</link>
+    <description>实时图形、系统工程与安静的数字器物</description>
+    <language>zh-CN</language>
+    <lastBuildDate>Wed, 02 Dec 2026 13:54:49 GMT</lastBuildDate>
+    <item>
+      <title>为什么粒子系统的「干净」比「数量」更难</title>
+      <link>https://alexanderzxy.github.io/#/notes/clean-particles-and-karis-bloom</link>
+      <guid isPermaLink="true">https://alexanderzxy.github.io/#/notes/clean-particles-and-karis-bloom</guid>
+      <pubDate>Wed, 18 Nov 2026 00:00:00 GMT</pubDate>
+      <category>Graphics</category>
+      <description>从单像素荧光闪烁与 Kawase 网格噪点出发，拆解面积守恒高斯点精灵与 13-tap Karis Average 降采样泛光管线。</description>
+    </item>
+    <item>
+      <title>克制的界面：论 90% 留白与 10% 信号</title>
+      <link>https://alexanderzxy.github.io/#/notes/quiet-interfaces-90-10-rule</link>
+      <guid isPermaLink="true">https://alexanderzxy.github.io/#/notes/quiet-interfaces-90-10-rule</guid>
+      <pubDate>Sun, 04 Oct 2026 00:00:00 GMT</pubDate>
+      <category>Design</category>
+      <description>为什么去掉卡片边框、分割线与冗余阴影之后，信息反而更容易被读懂？关于无边框排版与阻尼弹簧微交互的思考。</description>
+    </item>
+    <item>
+      <title>在浏览器里用 200 行写一个开普勒轨道模拟器</title>
+      <link>https://alexanderzxy.github.io/#/notes/keplerian-orbits-in-200-lines</link>
+      <guid isPermaLink="true">https://alexanderzxy.github.io/#/notes/keplerian-orbits-in-200-lines</guid>
+      <pubDate>Sat, 22 Aug 2026 00:00:00 GMT</pubDate>
+      <category>Graphics</category>
+      <description>为什么点击释放的星尘流星不会越转越飞出去？聊聊辛积分（Velocity Verlet）与软化引力势在交互粒子中的妙用。</description>
+    </item>
+    <item>
+      <title>安全三角与延迟意图：好菜单为何从不打断你</title>
+      <link>https://alexanderzxy.github.io/#/notes/safe-triangle-hover-intent</link>
+      <guid isPermaLink="true">https://alexanderzxy.github.io/#/notes/safe-triangle-hover-intent</guid>
+      <pubDate>Mon, 15 Jun 2026 00:00:00 GMT</pubDate>
+      <category>Systems</category>
+      <description>实现桌面端双栏悬浮预览菜单时，如何用几何向量叉积判断指针意图，彻底告别斜向移动误触切换分类的挫败感。</description>
+    </item>
+    <item>
+      <title>数字花园的长期主义：写给五年后的自己</title>
+      <link>https://alexanderzxy.github.io/#/notes/digital-garden-longevity</link>
+      <guid isPermaLink="true">https://alexanderzxy.github.io/#/notes/digital-garden-longevity</guid>
+      <pubDate>Mon, 09 Mar 2026 00:00:00 GMT</pubDate>
+      <category>Essays</category>
+      <description>不依赖重型构建链路与第三方平台算法，用最朴素的 Markdown 文件与原生 Web 技术守住一方属于自己的安静角落。</description>
+    </item>
+  </channel>
+</rss>

@@ -1,18 +1,18 @@
 /**
  * ============================================================================
- *  ASTROLABE ENGINE — Pure WebGL2 Orbital Ring & Ephemeris Particle Renderer
- *  - Zero external dependencies
- *  - 160K+ Keplerian ring particles + inclined astrolabe belt + deep-space stars
- *  - Analytical celestial sphere, atmospheric Fresnel limb, planet-on-ring shadow
- *  - Live Velocity Verlet orbital meteors spawned on click
- *  - 13-tap Karis-averaged mip-chain bloom (zero Kawase grid / firefly artifacts)
- *  - Smooth camera dive transition matched to destination editorial theme
+ *  ASTROLABE ENGINE v2 — Pure WebGL2 Orbital Ring & Ephemeris Portal Renderer
+ *  Upgrades in v2:
+ *  - Cached uniform locations per program (zero per-frame string lookups)
+ *  - 3 subtle orbital navigation anchor beacons coupled to Notes/Projects/About
+ *  - Document visibilitychange auto-sleep (zero background tab GPU/battery burn)
+ *  - Adaptive DPR frame-rate guard for smooth performance on integrated/mobile GPUs
+ *  - Two-finger pinch-to-zoom on touch devices
+ *  - Graceful CSS/SVG fallback signaling when WebGL2 is unavailable
  * ============================================================================
  */
 (function (global) {
   'use strict';
 
-  // ---- Math helpers ----
   function clamp(v, lo, hi) { return v < lo ? lo : v > hi ? hi : v; }
   function lerp(a, b, t) { return a + (b - a) * t; }
   function hexToRgb01(hex) {
@@ -21,7 +21,6 @@
     return [((num >> 16) & 255) / 255, ((num >> 8) & 255) / 255, (num & 255) / 255];
   }
 
-  // Deterministic PRNG (Mulberry32) for clean reproducible astronomical beauty
   function mulberry32(seed) {
     let a = seed >>> 0;
     return function () {
@@ -86,17 +85,12 @@
     return out;
   }
 
-  // Rotation matrix for inclined planes
   function makeTiltBasis(tiltX, tiltZ) {
     const cx = Math.cos(tiltX), sx = Math.sin(tiltX);
     const cz = Math.cos(tiltZ), sz = Math.sin(tiltZ);
-    // Rz(tiltZ) * Rx(tiltX)
     return {
-      // right axis (local X in world)
       rx: cz, ry: sz, rz: 0,
-      // normal axis (local Y in world)
       nx: -sz * cx, ny: cz * cx, nz: sx,
-      // forward axis (local Z in world)
       fx: sz * sx, fy: -cz * sx, fz: cx
     };
   }
@@ -111,7 +105,7 @@ void main() {
   gl_Position = vec4(pos, 0.0, 1.0);
 }`;
 
-  // Pass 1: Analytical Celestial Core + Atmospheric Limb + Silky Ring Dust Sheet + Astrolabe Arcs
+  // Pass 1: Analytical Celestial Core + Atmospheric Limb + Ring Dust Sheet + Astrolabe Arcs + 3 Anchor Beacons
   const STAGE_FS = `#version 300 es
 precision highp float;
 
@@ -126,6 +120,7 @@ uniform vec3 uCamFwd;
 uniform float uTanHalfFov;
 uniform float uTime;
 uniform float uAccentBoost;
+uniform vec3 uBeaconWeights; // x=notes, y=projects, z=about
 uniform float uDive;
 uniform vec3 uMainR;
 uniform vec3 uMainN;
@@ -136,10 +131,10 @@ uniform vec3 uSecF;
 
 const float PLANET_R = 0.78;
 const vec3 LIGHT_DIR = normalize(vec3(-0.68, 0.46, 0.56));
-const vec3 CYAN = vec3(0.115, 0.660, 0.690);       // Linear-space Glacier Cyan (#5ED4D8)
+const vec3 CYAN = vec3(0.115, 0.660, 0.690);
 const vec3 ICE_WHITE = vec3(0.76, 0.90, 0.96);
 const vec3 WARM_GOLD = vec3(0.84, 0.72, 0.52);
-const vec3 DEEP_VOID = vec3(0.0012, 0.0022, 0.0052); // True linear-space #060A12 obsidian navy
+const vec3 DEEP_VOID = vec3(0.0012, 0.0022, 0.0052);
 
 float hash31(vec3 p) {
   p = fract(p * 0.1031);
@@ -160,21 +155,26 @@ float valueNoise(vec3 p) {
   );
 }
 
-// Smooth ring density profile matching the 160K particle distribution
 float ringDensity(float r, float theta) {
   float cRing = smoothstep(1.16, 1.32, r) * smoothstep(1.58, 1.48, r) * 0.24;
   float bRing = smoothstep(1.52, 1.66, r) * smoothstep(2.40, 2.30, r) * 0.92;
   float aRing = smoothstep(2.56, 2.66, r) * smoothstep(3.26, 3.12, r) * 0.54;
-  // Subtle Encke gap at r = 3.01
   float encke = 1.0 - 0.72 * exp(-pow((r - 3.01) / 0.026, 2.0));
   aRing *= encke;
-  // Delicate F-ring filament
   float fRing = exp(-pow((r - 3.38) / 0.024, 2.0)) * 0.42;
 
-  // Fine concentric resonance striations
   float bands = 0.80 + 0.20 * sin(r * 34.0 + sin(theta * 2.0 - uTime * 0.12) * 0.35);
   float fine  = 0.90 + 0.10 * cos(r * 78.0 - theta * 3.0);
   return (cRing + bRing + aRing + fRing) * bands * fine;
+}
+
+// Analytical orbital navigation anchor pip on outer astrolabe circle (r = 3.92)
+float beaconGlow(vec2 p2d, float angle, float boost) {
+  vec2 bPos = vec2(cos(angle), sin(angle)) * 3.92;
+  float d = length(p2d - bPos);
+  float core = exp(-d * d * 420.0) * (0.28 + 1.15 * boost);
+  float ring = exp(-pow((d - (0.095 + 0.045 * boost)) / 0.018, 2.0)) * (0.04 + 0.42 * boost);
+  return core + ring;
 }
 
 void main() {
@@ -183,7 +183,7 @@ void main() {
   vec3 rd = normalize(uCamFwd + uCamRight * (ndc.x * aspect * uTanHalfFov) + uCamUp * (ndc.y * uTanHalfFov));
   vec3 ro = uCamPos;
 
-  // 1. Deep obsidian-navy space backdrop with ultra-subtle center nebula lift (true linear space)
+  // 1. Deep obsidian-navy space backdrop with ultra-subtle center nebula lift
   float radial = length(ndc * vec2(aspect * 0.65, 1.0));
   vec3 col = DEEP_VOID + vec3(0.0024, 0.0058, 0.0135) * exp(-radial * radial * 2.2);
   col += CYAN * (0.0045 + 0.009 * uAccentBoost) * exp(-radial * radial * 4.2);
@@ -202,12 +202,10 @@ void main() {
     }
   }
 
-  // Closest distance of ray to origin (for outer atmospheric limb halo)
   float tClosest = max(-b, 0.0);
   vec3 pClosest = ro + rd * tClosest;
   float dOrigin = length(pClosest);
 
-  // Outer soft Rayleigh halo around the planet limb
   float haloDist = max(dOrigin - PLANET_R, 0.0);
   float outerHalo = exp(-haloDist * 9.5) * 0.24 + exp(-haloDist * 3.2) * 0.032;
   float sunSide = 0.28 + 0.72 * clamp(dot(normalize(pClosest + 1e-4), LIGHT_DIR), -0.35, 1.0);
@@ -216,7 +214,7 @@ void main() {
     col += haloCol;
   }
 
-  // 3. Ray-plane intersection for Main Equatorial Ring dust veil & astrolabe arcs
+  // 3. Main Equatorial Ring dust veil, astrolabe arcs, & 3 orbital navigation beacons
   float denomMain = dot(rd, uMainN);
   float tMain = -1.0;
   vec3 mainRingCol = vec3(0.0);
@@ -228,11 +226,11 @@ void main() {
       vec3 hit = ro + rd * tMain;
       float lx = dot(hit, uMainR);
       float lz = dot(hit, uMainF);
-      float r = length(vec2(lx, lz));
+      vec2 p2d = vec2(lx, lz);
+      float r = length(p2d);
       float theta = atan(lz, lx);
 
       if (r > 1.12 && r < 4.55) {
-        // Check planet eclipse shadow on ring plane
         float projL = dot(hit, LIGHT_DIR);
         float perp2 = dot(hit, hit) - projL * projL;
         float shadow = 1.0;
@@ -241,7 +239,6 @@ void main() {
           shadow = mix(0.08, 1.0, shadow);
         }
 
-        // Continuous silky dust sheet (linear-calibrated so individual particles shine on top)
         float dens = ringDensity(r, theta);
         if (dens > 0.001) {
           vec3 dustTone = mix(WARM_GOLD * 0.55, vec3(0.14, 0.28, 0.48), smoothstep(1.35, 2.35, r));
@@ -251,12 +248,10 @@ void main() {
           mainRingCol += dustTone * mainRingAlpha * shadow * (0.72 + 0.32 * uAccentBoost);
         }
 
-        // Hairline Astrolabe Ephemeris Circles & Seamless Cosine Ticks (zero atan branch cut!)
         float fw = max(fwidth(r), 0.003);
         float arcInner = 1.0 - smoothstep(fw * 0.5, fw * 1.6, abs(r - 3.66));
         float arcOuter = 1.0 - smoothstep(fw * 0.5, fw * 1.6, abs(r - 4.18));
         float rotTheta = theta + uTime * 0.015;
-        // Seamless radial tick marks using trigonometric cosine (never splits at +-PI)
         float tickZone = smoothstep(3.66, 3.68, r) * smoothstep(3.76, 3.74, r);
         float ticks = tickZone * smoothstep(0.965, 0.996, cos(rotTheta * 36.0));
         float majorZone = smoothstep(3.64, 3.66, r) * smoothstep(3.88, 3.86, r);
@@ -264,11 +259,21 @@ void main() {
 
         float astrolabe = (arcInner * 0.065 + arcOuter * 0.032 + ticks * 0.055 + majorTicks * 0.18) * (0.85 + 0.85 * uAccentBoost);
         mainRingCol += mix(ICE_WHITE, CYAN, 0.72) * astrolabe * mix(0.35, 1.0, shadow);
+
+        // 3 Subtle Orbital Anchor Beacons synced with Notes / Projects / About
+        if (r > 3.55 && r < 4.30) {
+          float bPhase = -uTime * 0.015;
+          float b0 = beaconGlow(p2d, 2.32 + bPhase, uBeaconWeights.x);
+          float b1 = beaconGlow(p2d, 0.62 + bPhase, uBeaconWeights.y);
+          float b2 = beaconGlow(p2d, -1.25 + bPhase, uBeaconWeights.z);
+          float bSum = clamp(b0 + b1 + b2, 0.0, 1.5);
+          mainRingCol += mix(CYAN, ICE_WHITE, 0.42) * bSum;
+        }
       }
     }
   }
 
-  // 4. Subtle analytical glow for the Secondary Inclined Orbital Ring
+  // 4. Secondary Inclined Orbital Ring veil
   float denomSec = dot(rd, uSecN);
   float tSec = -1.0;
   vec3 secRingCol = vec3(0.0);
@@ -284,7 +289,7 @@ void main() {
     }
   }
 
-  // 5. Composite back-rings -> planet -> front-rings cleanly
+  // 5. Composite back-rings -> planet -> front-rings
   if (tMain > tSphere && tMain > 0.0) col += mainRingCol;
   if (tSec > tSphere && tSec > 0.0) col += secRingCol;
 
@@ -296,12 +301,10 @@ void main() {
     float diffuse = pow(smoothstep(-0.14, 0.94, ndl), 1.65);
     float fresnel = pow(1.0 - max(dot(N, V), 0.0), 3.8);
 
-    // Subtle serene latitude atmospheric flow (smooth, zero speckle)
     vec3 localP = vec3(dot(N, uMainR), dot(N, uMainN), dot(N, uMainF));
     float swirl = valueNoise(localP * vec3(2.4, 7.2, 2.4) + vec3(uTime * 0.03, 0.0, 0.0));
     float bands = 0.5 + 0.5 * sin(localP.y * 14.0 + swirl * 2.2);
 
-    // Ring shadow cast onto the planet surface
     float pShadow = 1.0;
     float denomL = dot(LIGHT_DIR, uMainN);
     if (abs(denomL) > 1e-4) {
@@ -314,15 +317,12 @@ void main() {
       }
     }
 
-    // Velvety obsidian eclipse body + subtle crescent starlight + glacier-cyan atmospheric rim
     vec3 darkSide = vec3(0.0022, 0.0042, 0.0095);
     vec3 litBody  = mix(vec3(0.045, 0.11, 0.21), vec3(0.32, 0.46, 0.58), bands * 0.55 + 0.22);
     vec3 planetCol = mix(darkSide, litBody, diffuse * pShadow);
 
-    // Luminous Glacier-Cyan atmospheric terminator & rim scattering
     float limbSun = smoothstep(-0.32, 0.76, ndl);
     planetCol += mix(CYAN, ICE_WHITE, 0.30) * fresnel * (0.08 + 1.15 * limbSun) * (0.95 + 0.42 * uAccentBoost);
-    // Warm subtle core crescent highlight
     planetCol += WARM_GOLD * pow(max(ndl, 0.0), 5.0) * 0.18 * pShadow;
 
     col = planetCol;
@@ -335,18 +335,13 @@ void main() {
     col += secRingCol;
   }
 
-  // Strictly finite energy clamp for RGBA16F safety
   col = clamp(col, vec3(0.0), vec3(4.0));
   fragColor = vec4(col, 1.0);
 }`;
 
-  // Pass 2A: 160K+ Area-Conserving Anti-Aliased Keplerian Ring + Inclined Belt + Stars
   const PARTICLES_VS = `#version 300 es
 precision highp float;
 
-// Interleaved vertex attributes:
-// aOrbit: x = radius, y = initialAngle, z = verticalOffset, w = angularSpeed
-// aMeta:  x = size, y = brightness, z = colorTemp (0..1), w = layerId (0=main, 1=inclined, 2=star)
 layout(location = 0) in vec4 aOrbit;
 layout(location = 1) in vec4 aMeta;
 
@@ -388,9 +383,7 @@ void main() {
     float s = sin(theta);
 
     if (layer < 0.5) {
-      // Main equatorial ring
       worldPos = uMainR * (r * c) + uMainF * (r * s) + uMainN * yOff;
-      // Gentle tactile gravitational ripple near mouse pointer
       if (uCursorActive > 0.005) {
         vec3 diff = worldPos - uCursorWorld;
         float d2 = dot(diff, diff);
@@ -398,15 +391,12 @@ void main() {
         worldPos += uMainN * (wave * 0.095 * sin(uTime * 3.0 - d2 * 2.5));
       }
     } else {
-      // Secondary inclined astrolabe belt
       worldPos = uSecR * (r * c) + uSecF * (r * s) + uSecN * yOff;
     }
   } else {
-    // Deep-space distant star (stored directly in aOrbit.xyz)
     worldPos = aOrbit.xyz;
   }
 
-  // Analytical occlusion behind central planet sphere (silky antialiased limb mask)
   float occ = 1.0;
   if (layer < 2.5) {
     vec3 seg = worldPos - uCamPos;
@@ -415,12 +405,10 @@ void main() {
     float proj = dot(-uCamPos, dir);
     if (proj > 0.0 && proj < segLen) {
       vec3 closest = uCamPos + dir * proj;
-      float distToCenter = length(closest);
-      occ = smoothstep(PLANET_R * 0.95, PLANET_R * 1.03, distToCenter);
+      occ = smoothstep(PLANET_R * 0.95, PLANET_R * 1.03, length(closest));
     }
   }
 
-  // Planet eclipse shadow on ring particles
   float eclipse = 1.0;
   if (layer < 1.5) {
     float projL = dot(worldPos, LIGHT_DIR);
@@ -434,8 +422,6 @@ void main() {
   gl_Position = clipPos;
 
   float depth = max(clipPos.w, 0.35);
-
-  // Area-conserving anti-aliased point size (NEVER drops below 2.25*dpr -> ZERO sub-pixel shimmering)
   float scale = uHeight * 0.56;
   float rawSize = (aMeta.x * scale) / depth;
   float minSize = 2.25 * uDpr;
@@ -445,16 +431,13 @@ void main() {
   float areaRatio = clamp(rawSize / max(finalSize, 1e-3), 0.0, 1.0);
   float energy = aMeta.y * areaRatio * areaRatio * occ * eclipse;
 
-  // Color palette mapped smoothly by colorTemp & layer
   float t = aMeta.z;
   vec3 col;
   if (layer < 0.5) {
     col = mix(GOLD, SLATE, smoothstep(0.0, 0.55, t));
     col = mix(col, CYAN, smoothstep(0.52, 0.92, t));
     col = mix(col, ICE, smoothstep(0.88, 1.0, t));
-    // Boost glacier cyan gently on nav hover intent
     col = mix(col, CYAN * 1.18, uAccentBoost * 0.24 * smoothstep(0.35, 0.95, t));
-    // Cursor proximity soft glow
     if (uCursorActive > 0.005) {
       float d2 = dot(worldPos - uCursorWorld, worldPos - uCursorWorld);
       float glow = exp(-d2 * 1.8) * uCursorActive;
@@ -465,16 +448,12 @@ void main() {
     col = mix(SLATE, CYAN, t * 0.72 + uAccentBoost * 0.18);
     col = mix(col, ICE, smoothstep(0.82, 1.0, t));
   } else {
-    // Calm distant star with ultra-gentle breathing phase
     float breathe = 0.86 + 0.14 * sin(uTime * 0.85 + aOrbit.w * 6.2831);
     col = mix(vec3(0.76, 0.84, 0.96), mix(GOLD, CYAN, t), 0.45);
     energy *= breathe;
   }
 
-  // Subtle radiance surge during camera dive
   energy *= (1.42 + uDive * 0.55);
-
-  // Strictly bound per-particle energy so additive accumulation stays velvety clean
   vEnergy = clamp(energy, 0.0, 1.65);
   vColor = col;
   gl_PointSize = occ > 0.01 ? finalSize : 0.0;
@@ -492,19 +471,17 @@ void main() {
   float r2 = dot(p, p);
   if (r2 > 1.0) discard;
 
-  // Smooth Gaussian core + cosine window to 0 at r=1 (zero square edges, zero snapping)
   float r = sqrt(r2);
   float profile = exp(-r2 * 5.6) * smoothstep(1.0, 0.55, r);
   vec3 col = clamp(vColor * vEnergy * profile, vec3(0.0), vec3(1.8));
   fragColor = vec4(col, 1.0);
 }`;
 
-  // Pass 2B: Live Orbital Meteors & Comet Trails
   const METEORS_VS = `#version 300 es
 precision highp float;
 
 layout(location = 0) in vec3 aPos;
-layout(location = 1) in vec3 aParam; // x = size, y = alpha/life, z = heat(0=tail,1=head)
+layout(location = 1) in vec3 aParam;
 
 uniform mat4 uViewProj;
 uniform vec3 uCamPos;
@@ -527,7 +504,6 @@ void main() {
     return;
   }
 
-  // Analytical planet occlusion
   vec3 seg = aPos - uCamPos;
   float segLen = length(seg);
   vec3 dir = seg / max(segLen, 1e-4);
@@ -551,7 +527,6 @@ void main() {
   gl_PointSize = occ > 0.01 ? finalSize : 0.0;
 }`;
 
-  // Pass 3A: Soft-Knee Bloom Prefilter with strict anti-firefly ceiling
   const BLOOM_PREFILTER_FS = `#version 300 es
 precision highp float;
 
@@ -563,16 +538,7 @@ uniform vec2 uTexelSize;
 
 float luma(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
 
-vec3 karisSample(vec2 uv) {
-  vec3 c = texture(uTex, uv).rgb;
-  // Guard against any non-finite or excessive HDR spike before bloom
-  c = clamp(c, vec3(0.0), vec3(2.4));
-  float w = 1.0 / (1.0 + luma(c));
-  return c * w;
-}
-
 void main() {
-  // 4-sample box with Karis weighting at prefilter stage
   vec2 d = uTexelSize * 0.5;
   vec3 c0 = clamp(texture(uTex, vUv + vec2(-d.x, -d.y)).rgb, vec3(0.0), vec3(2.4));
   vec3 c1 = clamp(texture(uTex, vUv + vec2( d.x, -d.y)).rgb, vec3(0.0), vec3(2.4));
@@ -585,7 +551,6 @@ void main() {
   float w3 = 1.0 / (1.0 + luma(c3));
   vec3 col = (c0 * w0 + c1 * w1 + c2 * w2 + c3 * w3) / max(w0 + w1 + w2 + w3, 1e-4);
 
-  // Smooth soft-knee threshold
   float br = max(col.r, max(col.g, col.b));
   float threshold = 0.58;
   float knee = 0.42;
@@ -597,7 +562,6 @@ void main() {
   fragColor = vec4(outCol, 1.0);
 }`;
 
-  // Pass 3B: Jimenez / COD:AW 13-Tap Downsample with Karis Average (100% eliminates Kawase grid artifacts!)
   const BLOOM_DOWN_FS = `#version 300 es
 precision highp float;
 
@@ -621,15 +585,12 @@ void main() {
   vec3 a = safeTex(vUv + vec2(-2.0*x,  2.0*y));
   vec3 b = safeTex(vUv + vec2( 0.0,    2.0*y));
   vec3 c = safeTex(vUv + vec2( 2.0*x,  2.0*y));
-
   vec3 d = safeTex(vUv + vec2(-2.0*x,  0.0));
   vec3 e = safeTex(vUv);
   vec3 f = safeTex(vUv + vec2( 2.0*x,  0.0));
-
   vec3 g = safeTex(vUv + vec2(-2.0*x, -2.0*y));
   vec3 h = safeTex(vUv + vec2( 0.0,   -2.0*y));
   vec3 i = safeTex(vUv + vec2( 2.0*x, -2.0*y));
-
   vec3 j = safeTex(vUv + vec2(-x,  y));
   vec3 k = safeTex(vUv + vec2( x,  y));
   vec3 l = safeTex(vUv + vec2(-x, -y));
@@ -659,7 +620,6 @@ void main() {
   fragColor = vec4(max(res, vec3(0.0)), 1.0);
 }`;
 
-  // Pass 3C: 9-Tap Smooth Tent Upsample
   const BLOOM_UP_FS = `#version 300 es
 precision highp float;
 
@@ -676,21 +636,17 @@ void main() {
   vec3 a = texture(uTex, vUv + vec2(-x,  y)).rgb;
   vec3 b = texture(uTex, vUv + vec2( 0.0, y)).rgb;
   vec3 c = texture(uTex, vUv + vec2( x,  y)).rgb;
-
   vec3 d = texture(uTex, vUv + vec2(-x,  0.0)).rgb;
   vec3 e = texture(uTex, vUv).rgb;
   vec3 f = texture(uTex, vUv + vec2( x,  0.0)).rgb;
-
   vec3 g = texture(uTex, vUv + vec2(-x, -y)).rgb;
   vec3 h = texture(uTex, vUv + vec2( 0.0,-y)).rgb;
   vec3 i = texture(uTex, vUv + vec2( x, -y)).rgb;
 
-  vec3 col = e * 4.0 + (b + d + f + h) * 2.0 + (a + c + g + i);
-  col *= (1.0 / 16.0);
+  vec3 col = (e * 4.0 + (b + d + f + h) * 2.0 + (a + c + g + i)) * (1.0 / 16.0);
   fragColor = vec4(col, 1.0);
 }`;
 
-  // Pass 4: ACES Filmic Composite + Dive Color Transition + Triangular Dithering
   const COMPOSITE_FS = `#version 300 es
 precision highp float;
 
@@ -712,7 +668,6 @@ vec3 acesFilm(vec3 x) {
   return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0);
 }
 
-// Interleaved gradient noise -> triangular dither to eliminate 8-bit dark-sky banding
 float ign(vec2 p) {
   return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715))));
 }
@@ -723,23 +678,18 @@ void main() {
 
   vec3 hdr = scene + bloom * uBloomStrength;
   vec3 mapped = acesFilm(hdr * 1.06);
-
-  // Linear -> sRGB
   vec3 srgb = pow(max(mapped, vec3(0.0)), vec3(1.0 / 2.2));
 
-  // Subtle calm vignette
   vec2 centered = vUv * 2.0 - 1.0;
   float vig = 1.0 - dot(centered, centered) * 0.14;
   srgb *= clamp(vig, 0.72, 1.0);
 
-  // Smooth Dive transition into target inner-page surface color
   if (uDive > 0.001) {
     float r = length(centered);
     float veil = smoothstep(0.0, 1.0, uDive * 1.15 - r * 0.16 * (1.0 - uDive));
     srgb = mix(srgb, uDiveColor, clamp(veil, 0.0, 1.0));
   }
 
-  // Triangular dithering (±0.75 / 255)
   float n1 = ign(gl_FragCoord.xy);
   float n2 = ign(gl_FragCoord.xy + vec2(17.0, 31.0));
   float dither = (n1 + n2 - 1.0) * (0.75 / 255.0);
@@ -748,7 +698,6 @@ void main() {
   fragColor = vec4(srgb, 1.0);
 }`;
 
-  // ---- Engine Class ----
   class AstrolabeEngine {
     constructor(canvas, options = {}) {
       this.canvas = canvas;
@@ -757,58 +706,61 @@ void main() {
       this.isFallback = false;
       this.paused = false;
       this.sleeping = false;
+      this.hiddenTab = document.hidden;
       this.rafId = null;
 
-      // Reduced motion support
       this.reducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-
-      // Tilted ring planes
       this.mainBasis = makeTiltBasis(0.42, -0.24);
       this.secBasis = makeTiltBasis(-0.56, 0.44);
 
-      // Camera orbit state (spherical coordinates) — generous negative space framing
       this.defaultCam = { yaw: 0.44, pitch: 0.36, dist: 9.6 };
       this.cam = { yaw: 0.44, pitch: 0.36, dist: 9.6 };
       this.camTarget = { yaw: 0.44, pitch: 0.36, dist: 9.6 };
       this.camVel = { yaw: 0, pitch: 0 };
 
-      // Navigation hover intent coupling
+      // Navigation hover intent + 3 orbital anchor beacon weights
       this.intentOffset = { yaw: 0, pitch: 0, dist: 0, accent: 0 };
       this.intentTarget = { yaw: 0, pitch: 0, dist: 0, accent: 0 };
+      this.beacons = [0, 0, 0];
+      this.beaconsTarget = [0, 0, 0];
 
-      // Dive transition state
       this.diveActive = false;
       this.diveProgress = 0;
       this.diveColor = hexToRgb01('#F7F9FA');
 
-      // Pointer drag & cursor shimmer state
+      // Pointer & pinch-zoom state
       this.dragging = false;
       this.dragMoved = false;
+      this.activePointers = new Map();
+      this.pinchDist = 0;
       this.pointerDownPos = { x: 0, y: 0 };
       this.lastPointer = { x: 0, y: 0 };
       this.cursorWorld = [0, 0, 0];
       this.cursorActive = 0;
       this.cursorTargetActive = 0;
 
-      // Time & matrices
+      // Adaptive DPR frame-rate guard
+      this.dprScale = 1.0;
+      this.perfFrames = 0;
+      this.perfAccumMs = 0;
+      this.perfEvaluated = false;
+
       this.simTime = 0;
       this.lastTs = 0;
       this.projMat = new Float32Array(16);
       this.viewMat = new Float32Array(16);
       this.viewProjMat = new Float32Array(16);
-      this.camPos = [0, 0, 7.4];
+      this.camPos = [0, 0, 9.6];
       this.camRight = [1, 0, 0];
       this.camUp = [0, 1, 0];
       this.camFwd = [0, 0, -1];
       this.fovY = (44 * Math.PI) / 180;
 
-      // Dynamic Orbital Meteors (Velocity Verlet)
       this.maxMeteors = 18;
       this.trailLen = 46;
       this.meteors = [];
       this.meteorFloatData = new Float32Array(this.maxMeteors * this.trailLen * 6);
 
-      // Particle count (responsive)
       const isCompact = window.innerWidth < 768 || (navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 4);
       this.particleCounts = isCompact
         ? { main: 54000, sec: 11000, stars: 5000 }
@@ -830,25 +782,37 @@ void main() {
 
       if (!gl) {
         this.isFallback = true;
+        document.body.classList.add('is-webgl-fallback');
         return;
       }
       this.gl = gl;
 
-      // Check HDR Half-Float FBO capability
       const extFloat = gl.getExtension('EXT_color_buffer_float');
       const extHalf = gl.getExtension('EXT_color_buffer_half_float');
       this.useHalfFloat = Boolean(extFloat || extHalf);
       this.fboInternalFormat = this.useHalfFloat ? gl.RGBA16F : gl.RGBA8;
       this.fboType = this.useHalfFloat ? gl.HALF_FLOAT : gl.UNSIGNED_BYTE;
 
-      // Compile programs
-      this.progStage = this.createProgram(QUAD_VS, STAGE_FS);
-      this.progParticles = this.createProgram(PARTICLES_VS, PARTICLES_FS);
-      this.progMeteors = this.createProgram(METEORS_VS, PARTICLES_FS);
-      this.progPrefilter = this.createProgram(QUAD_VS, BLOOM_PREFILTER_FS);
-      this.progDown = this.createProgram(QUAD_VS, BLOOM_DOWN_FS);
-      this.progUp = this.createProgram(QUAD_VS, BLOOM_UP_FS);
-      this.progComposite = this.createProgram(QUAD_VS, COMPOSITE_FS);
+      // Compile programs and cache ALL uniform locations once
+      this.progStage = this.createProgram(QUAD_VS, STAGE_FS, [
+        'uResolution', 'uCamPos', 'uCamRight', 'uCamUp', 'uCamFwd',
+        'uTanHalfFov', 'uTime', 'uAccentBoost', 'uBeaconWeights', 'uDive',
+        'uMainR', 'uMainN', 'uMainF', 'uSecR', 'uSecN', 'uSecF'
+      ]);
+      this.progParticles = this.createProgram(PARTICLES_VS, PARTICLES_FS, [
+        'uViewProj', 'uCamPos', 'uTime', 'uDpr', 'uHeight', 'uAccentBoost', 'uDive',
+        'uCursorWorld', 'uCursorActive',
+        'uMainR', 'uMainN', 'uMainF', 'uSecR', 'uSecN', 'uSecF'
+      ]);
+      this.progMeteors = this.createProgram(METEORS_VS, PARTICLES_FS, [
+        'uViewProj', 'uCamPos', 'uDpr', 'uHeight'
+      ]);
+      this.progPrefilter = this.createProgram(QUAD_VS, BLOOM_PREFILTER_FS, ['uTex', 'uTexelSize']);
+      this.progDown = this.createProgram(QUAD_VS, BLOOM_DOWN_FS, ['uTex', 'uTexelSize', 'uUseKaris']);
+      this.progUp = this.createProgram(QUAD_VS, BLOOM_UP_FS, ['uTex', 'uTexelSize']);
+      this.progComposite = this.createProgram(QUAD_VS, COMPOSITE_FS, [
+        'uSceneTex', 'uBloomTex', 'uBloomStrength', 'uDive', 'uDiveColor'
+      ]);
 
       this.emptyVao = gl.createVertexArray();
       this.buildStaticParticles();
@@ -874,20 +838,25 @@ void main() {
       return sh;
     }
 
-    createProgram(vsSrc, fsSrc) {
+    createProgram(vsSrc, fsSrc, uniformNames = []) {
       const gl = this.gl;
       const vs = this.compileShader(gl.VERTEX_SHADER, vsSrc);
       const fs = this.compileShader(gl.FRAGMENT_SHADER, fsSrc);
-      const prog = gl.createProgram();
-      gl.attachShader(prog, vs);
-      gl.attachShader(prog, fs);
-      gl.linkProgram(prog);
-      if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
-        console.error('Program link error:', gl.getProgramInfoLog(prog));
+      const program = gl.createProgram();
+      gl.attachShader(program, vs);
+      gl.attachShader(program, fs);
+      gl.linkProgram(program);
+      if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+        console.error('Program link error:', gl.getProgramInfoLog(program));
       }
       gl.deleteShader(vs);
       gl.deleteShader(fs);
-      return prog;
+
+      const u = {};
+      uniformNames.forEach((name) => {
+        u[name] = gl.getUniformLocation(program, name);
+      });
+      return { program, u };
     }
 
     createFBO(width, height) {
@@ -905,7 +874,6 @@ void main() {
       const fbo = gl.createFramebuffer();
       gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
       gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
-
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       gl.bindTexture(gl.TEXTURE_2D, null);
       return { fbo, tex, width: w, height: h };
@@ -927,8 +895,7 @@ void main() {
 
     resize() {
       if (!this.gl) return;
-      const gl = this.gl;
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const dpr = Math.min(window.devicePixelRatio || 1, 2) * this.dprScale;
       const w = Math.max(2, Math.floor(window.innerWidth * dpr));
       const h = Math.max(2, Math.floor(window.innerHeight * dpr));
       this.dpr = dpr;
@@ -943,7 +910,6 @@ void main() {
       this.destroyFBOs();
       this.fbos.scene = this.createFBO(w, h);
 
-      // 5-level mip chain for Karis-averaged bloom
       let bw = Math.max(2, w >> 1);
       let bh = Math.max(2, h >> 1);
       for (let i = 0; i < 5; i++) {
@@ -958,109 +924,69 @@ void main() {
       const rng = mulberry32(20261202);
       const { main, sec, stars } = this.particleCounts;
       const total = main + sec + stars;
-      // 8 floats per particle (32 bytes interleaved)
       const data = new Float32Array(total * 8);
       let idx = 0;
 
-      // Helper to pick radius with authentic planetary ring structure (C, B, Cassini gap, A, Encke gap, F)
       const sampleRingRadius = () => {
         const u = rng();
-        if (u < 0.08) {
-          // C-Ring inner wisps
-          return 1.18 + Math.pow(rng(), 0.85) * 0.38;
-        } else if (u < 0.62) {
-          // B-Ring luminous dense core
-          return 1.56 + Math.pow(rng(), 1.05) * 0.82;
-        } else if (u < 0.635) {
-          // Cassini Division sparse dust
-          return 2.38 + rng() * 0.20;
-        } else if (u < 0.935) {
-          // A-Ring with Encke gap exclusion
+        if (u < 0.08) return 1.18 + Math.pow(rng(), 0.85) * 0.38;
+        if (u < 0.62) return 1.56 + Math.pow(rng(), 1.05) * 0.82;
+        if (u < 0.635) return 2.38 + rng() * 0.20;
+        if (u < 0.935) {
           let r = 2.58 + rng() * 0.66;
           if (Math.abs(r - 3.01) < 0.022 && rng() < 0.85) {
             r += (r > 3.01 ? 0.035 : -0.035);
           }
           return r;
-        } else {
-          // F-Ring braided luminous outer filament
-          return 3.38 + gaussianRand(rng) * 0.024;
         }
+        return 3.38 + gaussianRand(rng) * 0.024;
       };
 
-      // 1. Main Equatorial Ring Particles
       for (let i = 0; i < main; i++) {
         const r = sampleRingRadius();
         const theta = rng() * Math.PI * 2;
-        // Subtle spiral density wave modulation on vertical scatter and brightness
         const wave = 0.5 + 0.5 * Math.cos(theta * 2.0 - r * 7.5);
         const thickness = r > 3.28 ? 0.014 : (0.015 + (r - 1.15) * 0.012);
         const yOff = gaussianRand(rng) * thickness;
-        // Keplerian angular velocity: inner orbits faster than outer
         const speed = 0.24 / Math.pow(r, 1.35);
-
         const size = (0.010 + Math.pow(rng(), 3.2) * 0.024) * (r > 3.28 ? 1.15 : 1.0);
-        // Subtle brightness tuned for 122K additive accumulation without blowing out
         let bright = (0.08 + Math.pow(rng(), 2.2) * 0.26) * (0.75 + 0.45 * wave);
         if (r > 1.56 && r < 2.38) bright *= 1.15;
-        if (r > 3.30) bright *= 1.35; // luminous F-ring accent
-
-        // Color temperature along radius + cyan resonance highlights
+        if (r > 3.30) bright *= 1.35;
         let temp = clamp((r - 1.25) / 2.15 + gaussianRand(rng) * 0.09, 0.0, 1.0);
         if (r > 3.30) temp = clamp(0.75 + rng() * 0.25, 0.0, 1.0);
 
-        data[idx++] = r;
-        data[idx++] = theta;
-        data[idx++] = yOff;
-        data[idx++] = speed;
-        data[idx++] = size;
-        data[idx++] = bright;
-        data[idx++] = temp;
-        data[idx++] = 0.0; // layer 0
+        data[idx++] = r; data[idx++] = theta; data[idx++] = yOff; data[idx++] = speed;
+        data[idx++] = size; data[idx++] = bright; data[idx++] = temp; data[idx++] = 0.0;
       }
 
-      // 2. Secondary Inclined Astrolabe Belt
       for (let i = 0; i < sec; i++) {
-        const r = 3.32 + gaussianRand(rng) * 0.26;
-        const clampedR = clamp(r, 2.55, 4.25);
+        const clampedR = clamp(3.32 + gaussianRand(rng) * 0.26, 2.55, 4.25);
         const theta = rng() * Math.PI * 2;
         const yOff = gaussianRand(rng) * 0.036;
-        const speed = -0.15 / Math.pow(clampedR, 1.25); // gentle counter-orbit for mesmerizing parallax
+        const speed = -0.15 / Math.pow(clampedR, 1.25);
         const size = 0.009 + Math.pow(rng(), 3.0) * 0.020;
         const bright = 0.065 + Math.pow(rng(), 2.4) * 0.22;
         const temp = clamp(0.45 + rng() * 0.55, 0.0, 1.0);
 
-        data[idx++] = clampedR;
-        data[idx++] = theta;
-        data[idx++] = yOff;
-        data[idx++] = speed;
-        data[idx++] = size;
-        data[idx++] = bright;
-        data[idx++] = temp;
-        data[idx++] = 1.0; // layer 1
+        data[idx++] = clampedR; data[idx++] = theta; data[idx++] = yOff; data[idx++] = speed;
+        data[idx++] = size; data[idx++] = bright; data[idx++] = temp; data[idx++] = 1.0;
       }
 
-      // 3. Deep-Space Ambient Starfield
       for (let i = 0; i < stars; i++) {
         const u = rng() * 2.0 - 1.0;
         const phi = rng() * Math.PI * 2;
         const rad = 18.0 + rng() * 26.0;
         const sinT = Math.sqrt(Math.max(0.0, 1.0 - u * u));
-        const x = rad * sinT * Math.cos(phi);
-        const y = rad * u;
-        const z = rad * sinT * Math.sin(phi);
 
-        const size = 0.032 + Math.pow(rng(), 4.2) * 0.095;
-        const bright = 0.09 + Math.pow(rng(), 3.4) * 0.58;
-        const temp = rng();
-
-        data[idx++] = x;
-        data[idx++] = y;
-        data[idx++] = z;
-        data[idx++] = rng(); // breathe phase
-        data[idx++] = size;
-        data[idx++] = bright;
-        data[idx++] = temp;
-        data[idx++] = 2.0; // layer 2
+        data[idx++] = rad * sinT * Math.cos(phi);
+        data[idx++] = rad * u;
+        data[idx++] = rad * sinT * Math.sin(phi);
+        data[idx++] = rng();
+        data[idx++] = 0.032 + Math.pow(rng(), 4.2) * 0.095;
+        data[idx++] = 0.09 + Math.pow(rng(), 3.4) * 0.58;
+        data[idx++] = rng();
+        data[idx++] = 2.0;
       }
 
       this.particleVao = gl.createVertexArray();
@@ -1074,7 +1000,6 @@ void main() {
       gl.vertexAttribPointer(0, 4, gl.FLOAT, false, stride, 0);
       gl.enableVertexAttribArray(1);
       gl.vertexAttribPointer(1, 4, gl.FLOAT, false, stride, 16);
-
       gl.bindVertexArray(null);
     }
 
@@ -1091,21 +1016,20 @@ void main() {
       gl.vertexAttribPointer(0, 3, gl.FLOAT, false, stride, 0);
       gl.enableVertexAttribArray(1);
       gl.vertexAttribPointer(1, 3, gl.FLOAT, false, stride, 12);
-
       gl.bindVertexArray(null);
     }
 
     seedAmbientMeteors() {
-      // Seed 3 serene shepherd comets gliding along the outer rings
       const angles = [0.6, 2.7, 4.9];
       angles.forEach((ang, i) => {
         const r = 2.48 + i * 0.46;
         const b = this.mainBasis;
         const c = Math.cos(ang), s = Math.sin(ang);
-        const px = b.rx * r * c + b.fx * r * s;
-        const py = b.ry * r * c + b.fy * r * s;
-        const pz = b.rz * r * c + b.fz * r * s;
-        this.spawnMeteorAt([px, py, pz], true);
+        this.spawnMeteorAt([
+          b.rx * r * c + b.fx * r * s,
+          b.ry * r * c + b.fy * r * s,
+          b.rz * r * c + b.fz * r * s
+        ], true);
       });
     }
 
@@ -1115,16 +1039,13 @@ void main() {
       let r = Math.hypot(x, y, z);
       if (r < 1.25) {
         const s = 1.45 / Math.max(r, 0.01);
-        x *= s; y *= s; z *= s;
-        r = 1.45;
+        x *= s; y *= s; z *= s; r = 1.45;
       }
       if (r > 4.6) {
         const s = 4.2 / r;
-        x *= s; y *= s; z *= s;
-        r = 4.2;
+        x *= s; y *= s; z *= s; r = 4.2;
       }
 
-      // Tangential Keplerian velocity: cross(planeNormal, pos)
       let tx = b.ny * z - b.nz * y;
       let ty = b.nz * x - b.nx * z;
       let tz = b.nx * y - b.ny * x;
@@ -1137,9 +1058,7 @@ void main() {
       const vLift = isAmbient ? 0 : (Math.random() - 0.5) * 0.24;
 
       const trail = [];
-      for (let i = 0; i < this.trailLen; i++) {
-        trail.push([x, y, z]);
-      }
+      for (let i = 0; i < this.trailLen; i++) trail.push([x, y, z]);
 
       const meteor = {
         x, y, z,
@@ -1154,7 +1073,6 @@ void main() {
       };
 
       if (this.meteors.length >= this.maxMeteors) {
-        // Replace oldest non-ambient meteor
         const idx = this.meteors.findIndex((m) => !m.ambient);
         if (idx >= 0) this.meteors.splice(idx, 1);
         else this.meteors.shift();
@@ -1164,8 +1082,7 @@ void main() {
 
     stepMeteors(dt) {
       const mu = 3.2;
-      const eps2 = 0.36; // Softened potential prevents any singularity spike
-
+      const eps2 = 0.36;
       const accel = (x, y, z) => {
         const r2 = x * x + y * y + z * z + eps2;
         const invR3 = -mu / (r2 * Math.sqrt(r2));
@@ -1180,7 +1097,6 @@ void main() {
           continue;
         }
 
-        // Velocity Verlet symplectic integration
         const [ax1, ay1, az1] = accel(m.x, m.y, m.z);
         m.x += m.vx * dt + 0.5 * ax1 * dt * dt;
         m.y += m.vy * dt + 0.5 * ay1 * dt * dt;
@@ -1191,14 +1107,12 @@ void main() {
         m.vy += 0.5 * (ay1 + ay2) * dt;
         m.vz += 0.5 * (az1 + az2) * dt;
 
-        // Keep out of planet core cleanly
         const r = Math.hypot(m.x, m.y, m.z);
         if (r < 1.05) {
           const push = 1.05 / Math.max(r, 0.01);
           m.x *= push; m.y *= push; m.z *= push;
         }
 
-        // Record smooth ribbon history
         m.trailTimer += dt;
         if (m.trailTimer >= 0.016) {
           m.trailTimer = 0;
@@ -1207,13 +1121,10 @@ void main() {
             m.trail[j][1] = m.trail[j - 1][1];
             m.trail[j][2] = m.trail[j - 1][2];
           }
-          m.trail[0][0] = m.x;
-          m.trail[0][1] = m.y;
-          m.trail[0][2] = m.z;
+          m.trail[0][0] = m.x; m.trail[0][1] = m.y; m.trail[0][2] = m.z;
         }
       }
 
-      // Pack into Float32Array
       const buf = this.meteorFloatData;
       buf.fill(0);
       let ptr = 0;
@@ -1262,17 +1173,23 @@ void main() {
       const t = -(this.camPos[0] * b.nx + this.camPos[1] * b.ny + this.camPos[2] * b.nz) / denom;
       if (t <= 0 || t > 30) return null;
 
-      return [
-        this.camPos[0] + dx * t,
-        this.camPos[1] + dy * t,
-        this.camPos[2] + dz * t
-      ];
+      return [this.camPos[0] + dx * t, this.camPos[1] + dy * t, this.camPos[2] + dz * t];
     }
 
     bindEvents() {
       const el = this.canvas;
+
       const onPointerDown = (e) => {
         if (this.sleeping || this.diveActive) return;
+        this.activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+        if (this.activePointers.size === 2) {
+          const pts = Array.from(this.activePointers.values());
+          this.pinchDist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+          this.dragMoved = true;
+          return;
+        }
+
         this.dragging = true;
         this.dragMoved = false;
         this.pointerDownPos = { x: e.clientX, y: e.clientY };
@@ -1285,6 +1202,23 @@ void main() {
 
       const onPointerMove = (e) => {
         if (this.sleeping) return;
+        if (this.activePointers.has(e.pointerId)) {
+          this.activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        }
+
+        // Two-finger pinch zoom
+        if (this.activePointers.size === 2) {
+          const pts = Array.from(this.activePointers.values());
+          const d = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+          if (this.pinchDist > 0) {
+            const delta = (this.pinchDist - d) * 0.018;
+            this.camTarget.dist = clamp(this.camTarget.dist + delta, 5.0, 14.5);
+            this.onInteraction();
+          }
+          this.pinchDist = d;
+          return;
+        }
+
         const hit = this.raycastMainPlane(e.clientX, e.clientY);
         if (hit && Math.hypot(hit[0], hit[1], hit[2]) < 4.5) {
           this.cursorWorld = hit;
@@ -1310,6 +1244,9 @@ void main() {
       };
 
       const onPointerUp = (e) => {
+        this.activePointers.delete(e.pointerId);
+        if (this.activePointers.size < 2) this.pinchDist = 0;
+
         if (!this.dragging) return;
         this.dragging = false;
         el.classList.remove('is-grabbing');
@@ -1322,10 +1259,6 @@ void main() {
         }
       };
 
-      const onPointerLeave = () => {
-        this.cursorTargetActive = 0.0;
-      };
-
       const onWheel = (e) => {
         if (this.sleeping || this.diveActive) return;
         e.preventDefault();
@@ -1334,15 +1267,23 @@ void main() {
         this.onInteraction();
       };
 
+      // Auto-sleep when user switches browser tabs (saves GPU & battery)
+      document.addEventListener('visibilitychange', () => {
+        this.hiddenTab = document.hidden;
+        if (!this.hiddenTab) {
+          this.lastTs = performance.now();
+        }
+      });
+
       el.addEventListener('pointerdown', onPointerDown);
       window.addEventListener('pointermove', onPointerMove, { passive: true });
       window.addEventListener('pointerup', onPointerUp);
-      el.addEventListener('pointerleave', onPointerLeave);
+      window.addEventListener('pointercancel', onPointerUp);
+      el.addEventListener('pointerleave', () => { this.cursorTargetActive = 0.0; });
       el.addEventListener('wheel', onWheel, { passive: false });
       window.addEventListener('resize', () => this.resize());
     }
 
-    // ---- Public Controls ----
     resetOrbit() {
       this.camTarget.yaw = this.defaultCam.yaw;
       this.camTarget.pitch = this.defaultCam.pitch;
@@ -1359,12 +1300,16 @@ void main() {
     setDestinationIntent(key) {
       if (key === 'notes') {
         this.intentTarget = { yaw: -0.14, pitch: 0.08, dist: -0.35, accent: 0.65 };
+        this.beaconsTarget = [1.0, 0.0, 0.0];
       } else if (key === 'projects') {
         this.intentTarget = { yaw: 0.16, pitch: -0.06, dist: -0.45, accent: 0.80 };
+        this.beaconsTarget = [0.0, 1.0, 0.0];
       } else if (key === 'about') {
         this.intentTarget = { yaw: 0.03, pitch: 0.15, dist: -0.28, accent: 0.52 };
+        this.beaconsTarget = [0.0, 0.0, 1.0];
       } else {
         this.intentTarget = { yaw: 0, pitch: 0, dist: 0, accent: 0 };
+        this.beaconsTarget = [0.0, 0.0, 0.0];
       }
     }
 
@@ -1375,15 +1320,10 @@ void main() {
     setDive(active, themeMode) {
       if (themeMode) this.setInnerTheme(themeMode);
       this.diveActive = active;
-      if (active) {
-        this.wake();
-      }
+      if (active) this.wake();
     }
 
-    sleep() {
-      this.sleeping = true;
-    }
-
+    sleep() { this.sleeping = true; }
     wake() {
       this.sleeping = false;
       this.lastTs = performance.now();
@@ -1394,9 +1334,26 @@ void main() {
       this.lastTs = performance.now();
       const tick = (ts) => {
         this.rafId = requestAnimationFrame(tick);
-        if (this.sleeping && this.diveProgress >= 0.999) return;
-        const dt = Math.min((ts - this.lastTs) * 0.001, 0.05);
+        if (this.hiddenTab || (this.sleeping && this.diveProgress >= 0.999)) return;
+
+        const rawMs = ts - this.lastTs;
+        const dt = Math.min(rawMs * 0.001, 0.05);
         this.lastTs = ts;
+
+        // One-time adaptive DPR check after 45 active frames on slow GPUs
+        if (!this.perfEvaluated && rawMs > 0 && rawMs < 120) {
+          this.perfFrames++;
+          this.perfAccumMs += rawMs;
+          if (this.perfFrames >= 45) {
+            this.perfEvaluated = true;
+            const avgMs = this.perfAccumMs / this.perfFrames;
+            if (avgMs > 26 && this.dprScale > 0.8) {
+              this.dprScale = 0.78;
+              this.resize();
+            }
+          }
+        }
+
         this.update(dt);
         this.render();
       };
@@ -1404,32 +1361,30 @@ void main() {
     }
 
     update(dt) {
-      // Smoothly interpolate dive progress
       const targetDive = this.diveActive ? 1.0 : 0.0;
       const diveSpeed = this.diveActive ? 7.2 : 5.2;
       this.diveProgress = lerp(this.diveProgress, targetDive, 1 - Math.exp(-diveSpeed * dt));
       if (!this.diveActive && this.diveProgress < 0.002) this.diveProgress = 0;
 
-      // Damped inertia when not dragging
       if (!this.dragging) {
         this.camTarget.yaw += this.camVel.yaw;
         this.camTarget.pitch = clamp(this.camTarget.pitch + this.camVel.pitch, -1.15, 1.25);
         this.camVel.yaw *= Math.exp(-5.0 * dt);
         this.camVel.pitch *= Math.exp(-5.0 * dt);
-        // Gentle autonomous astronomical drift
         if (!this.paused && !this.reducedMotion) {
           this.camTarget.yaw += dt * 0.022;
         }
       }
 
-      // Smooth intent coupling
       const iEase = 1 - Math.exp(-5.5 * dt);
       this.intentOffset.yaw = lerp(this.intentOffset.yaw, this.intentTarget.yaw, iEase);
       this.intentOffset.pitch = lerp(this.intentOffset.pitch, this.intentTarget.pitch, iEase);
       this.intentOffset.dist = lerp(this.intentOffset.dist, this.intentTarget.dist, iEase);
       this.intentOffset.accent = lerp(this.intentOffset.accent, this.intentTarget.accent, iEase);
+      for (let i = 0; i < 3; i++) {
+        this.beacons[i] = lerp(this.beacons[i], this.beaconsTarget[i], iEase);
+      }
 
-      // Camera damping
       const cEase = 1 - Math.exp(-6.5 * dt);
       this.cam.yaw = lerp(this.cam.yaw, this.camTarget.yaw, cEase);
       this.cam.pitch = lerp(this.cam.pitch, this.camTarget.pitch, cEase);
@@ -1444,7 +1399,6 @@ void main() {
         this.stepMeteors(dt * timeScale);
       }
 
-      // Compute final spherical camera position (diving smoothly inward toward the rings)
       const yaw = this.cam.yaw + this.intentOffset.yaw;
       const pitch = clamp(this.cam.pitch + this.intentOffset.pitch - this.diveProgress * 0.22, -1.25, 1.32);
       const dist = Math.max(1.9, this.cam.dist + this.intentOffset.dist - this.diveProgress * 3.6);
@@ -1460,7 +1414,6 @@ void main() {
       mat4LookAt(this.viewMat, this.camPos, [0, 0, 0], [0, 1, 0]);
       mat4Multiply(this.viewProjMat, this.projMat, this.viewMat);
 
-      // Extract orthonormal camera basis from view matrix rows
       this.camRight[0] = this.viewMat[0]; this.camRight[1] = this.viewMat[4]; this.camRight[2] = this.viewMat[8];
       this.camUp[0]    = this.viewMat[1]; this.camUp[1]    = this.viewMat[5]; this.camUp[2]    = this.viewMat[9];
       this.camFwd[0]   = -this.viewMat[2]; this.camFwd[1]  = -this.viewMat[6]; this.camFwd[2]  = -this.viewMat[10];
@@ -1475,63 +1428,65 @@ void main() {
       const bM = this.mainBasis;
       const bS = this.secBasis;
 
-      // ---- PASS 1: Analytical Celestial Core + Ring Dust Veil + Astrolabe Guides ----
+      // ---- PASS 1: Analytical Celestial Core + Rings + Anchor Beacons ----
       gl.bindFramebuffer(gl.FRAMEBUFFER, scene.fbo);
       gl.viewport(0, 0, scene.width, scene.height);
       gl.disable(gl.BLEND);
-      gl.useProgram(this.progStage);
+      gl.useProgram(this.progStage.program);
       gl.bindVertexArray(this.emptyVao);
+      const su = this.progStage.u;
 
-      gl.uniform2f(gl.getUniformLocation(this.progStage, 'uResolution'), scene.width, scene.height);
-      gl.uniform3fv(gl.getUniformLocation(this.progStage, 'uCamPos'), this.camPos);
-      gl.uniform3fv(gl.getUniformLocation(this.progStage, 'uCamRight'), this.camRight);
-      gl.uniform3fv(gl.getUniformLocation(this.progStage, 'uCamUp'), this.camUp);
-      gl.uniform3fv(gl.getUniformLocation(this.progStage, 'uCamFwd'), this.camFwd);
-      gl.uniform1f(gl.getUniformLocation(this.progStage, 'uTanHalfFov'), this.liveTanHalfFov);
-      gl.uniform1f(gl.getUniformLocation(this.progStage, 'uTime'), this.simTime);
-      gl.uniform1f(gl.getUniformLocation(this.progStage, 'uAccentBoost'), this.intentOffset.accent);
-      gl.uniform1f(gl.getUniformLocation(this.progStage, 'uDive'), this.diveProgress);
-      gl.uniform3f(gl.getUniformLocation(this.progStage, 'uMainR'), bM.rx, bM.ry, bM.rz);
-      gl.uniform3f(gl.getUniformLocation(this.progStage, 'uMainN'), bM.nx, bM.ny, bM.nz);
-      gl.uniform3f(gl.getUniformLocation(this.progStage, 'uMainF'), bM.fx, bM.fy, bM.fz);
-      gl.uniform3f(gl.getUniformLocation(this.progStage, 'uSecR'), bS.rx, bS.ry, bS.rz);
-      gl.uniform3f(gl.getUniformLocation(this.progStage, 'uSecN'), bS.nx, bS.ny, bS.nz);
-      gl.uniform3f(gl.getUniformLocation(this.progStage, 'uSecF'), bS.fx, bS.fy, bS.fz);
-
+      gl.uniform2f(su.uResolution, scene.width, scene.height);
+      gl.uniform3fv(su.uCamPos, this.camPos);
+      gl.uniform3fv(su.uCamRight, this.camRight);
+      gl.uniform3fv(su.uCamUp, this.camUp);
+      gl.uniform3fv(su.uCamFwd, this.camFwd);
+      gl.uniform1f(su.uTanHalfFov, this.liveTanHalfFov);
+      gl.uniform1f(su.uTime, this.simTime);
+      gl.uniform1f(su.uAccentBoost, this.intentOffset.accent);
+      gl.uniform3f(su.uBeaconWeights, this.beacons[0], this.beacons[1], this.beacons[2]);
+      gl.uniform1f(su.uDive, this.diveProgress);
+      gl.uniform3f(su.uMainR, bM.rx, bM.ry, bM.rz);
+      gl.uniform3f(su.uMainN, bM.nx, bM.ny, bM.nz);
+      gl.uniform3f(su.uMainF, bM.fx, bM.fy, bM.fz);
+      gl.uniform3f(su.uSecR, bS.rx, bS.ry, bS.rz);
+      gl.uniform3f(su.uSecN, bS.nx, bS.ny, bS.nz);
+      gl.uniform3f(su.uSecF, bS.fx, bS.fy, bS.fz);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
 
       // ---- PASS 2A: 160K+ Area-Conserving Keplerian Particles ----
       gl.enable(gl.BLEND);
       gl.blendFunc(gl.ONE, gl.ONE);
-      gl.useProgram(this.progParticles);
+      gl.useProgram(this.progParticles.program);
       gl.bindVertexArray(this.particleVao);
+      const pu = this.progParticles.u;
 
-      gl.uniformMatrix4fv(gl.getUniformLocation(this.progParticles, 'uViewProj'), false, this.viewProjMat);
-      gl.uniform3fv(gl.getUniformLocation(this.progParticles, 'uCamPos'), this.camPos);
-      gl.uniform1f(gl.getUniformLocation(this.progParticles, 'uTime'), this.simTime);
-      gl.uniform1f(gl.getUniformLocation(this.progParticles, 'uDpr'), this.dpr);
-      gl.uniform1f(gl.getUniformLocation(this.progParticles, 'uHeight'), scene.height);
-      gl.uniform1f(gl.getUniformLocation(this.progParticles, 'uAccentBoost'), this.intentOffset.accent);
-      gl.uniform1f(gl.getUniformLocation(this.progParticles, 'uDive'), this.diveProgress);
-      gl.uniform3fv(gl.getUniformLocation(this.progParticles, 'uCursorWorld'), this.cursorWorld);
-      gl.uniform1f(gl.getUniformLocation(this.progParticles, 'uCursorActive'), this.cursorActive);
-      gl.uniform3f(gl.getUniformLocation(this.progParticles, 'uMainR'), bM.rx, bM.ry, bM.rz);
-      gl.uniform3f(gl.getUniformLocation(this.progParticles, 'uMainN'), bM.nx, bM.ny, bM.nz);
-      gl.uniform3f(gl.getUniformLocation(this.progParticles, 'uMainF'), bM.fx, bM.fy, bM.fz);
-      gl.uniform3f(gl.getUniformLocation(this.progParticles, 'uSecR'), bS.rx, bS.ry, bS.rz);
-      gl.uniform3f(gl.getUniformLocation(this.progParticles, 'uSecN'), bS.nx, bS.ny, bS.nz);
-      gl.uniform3f(gl.getUniformLocation(this.progParticles, 'uSecF'), bS.fx, bS.fy, bS.fz);
-
+      gl.uniformMatrix4fv(pu.uViewProj, false, this.viewProjMat);
+      gl.uniform3fv(pu.uCamPos, this.camPos);
+      gl.uniform1f(pu.uTime, this.simTime);
+      gl.uniform1f(pu.uDpr, this.dpr);
+      gl.uniform1f(pu.uHeight, scene.height);
+      gl.uniform1f(pu.uAccentBoost, this.intentOffset.accent);
+      gl.uniform1f(pu.uDive, this.diveProgress);
+      gl.uniform3fv(pu.uCursorWorld, this.cursorWorld);
+      gl.uniform1f(pu.uCursorActive, this.cursorActive);
+      gl.uniform3f(pu.uMainR, bM.rx, bM.ry, bM.rz);
+      gl.uniform3f(pu.uMainN, bM.nx, bM.ny, bM.nz);
+      gl.uniform3f(pu.uMainF, bM.fx, bM.fy, bM.fz);
+      gl.uniform3f(pu.uSecR, bS.rx, bS.ry, bS.rz);
+      gl.uniform3f(pu.uSecN, bS.nx, bS.ny, bS.nz);
+      gl.uniform3f(pu.uSecF, bS.fx, bS.fy, bS.fz);
       gl.drawArrays(gl.POINTS, 0, this.totalParticles);
 
       // ---- PASS 2B: Dynamic Velocity Verlet Orbital Meteors ----
       if (this.meteors.length > 0) {
-        gl.useProgram(this.progMeteors);
+        gl.useProgram(this.progMeteors.program);
         gl.bindVertexArray(this.meteorVao);
-        gl.uniformMatrix4fv(gl.getUniformLocation(this.progMeteors, 'uViewProj'), false, this.viewProjMat);
-        gl.uniform3fv(gl.getUniformLocation(this.progMeteors, 'uCamPos'), this.camPos);
-        gl.uniform1f(gl.getUniformLocation(this.progMeteors, 'uDpr'), this.dpr);
-        gl.uniform1f(gl.getUniformLocation(this.progMeteors, 'uHeight'), scene.height);
+        const mu = this.progMeteors.u;
+        gl.uniformMatrix4fv(mu.uViewProj, false, this.viewProjMat);
+        gl.uniform3fv(mu.uCamPos, this.camPos);
+        gl.uniform1f(mu.uDpr, this.dpr);
+        gl.uniform1f(mu.uHeight, scene.height);
         gl.drawArrays(gl.POINTS, 0, this.meteors.length * this.trailLen);
       }
 
@@ -1541,19 +1496,16 @@ void main() {
       const b0 = this.fbos.bloom[0];
       gl.bindFramebuffer(gl.FRAMEBUFFER, b0.fbo);
       gl.viewport(0, 0, b0.width, b0.height);
-      gl.useProgram(this.progPrefilter);
+      gl.useProgram(this.progPrefilter.program);
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, scene.tex);
-      gl.uniform1i(gl.getUniformLocation(this.progPrefilter, 'uTex'), 0);
-      gl.uniform2f(gl.getUniformLocation(this.progPrefilter, 'uTexelSize'), 1 / scene.width, 1 / scene.height);
+      gl.uniform1i(this.progPrefilter.u.uTex, 0);
+      gl.uniform2f(this.progPrefilter.u.uTexelSize, 1 / scene.width, 1 / scene.height);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
 
       // ---- PASS 3B: 13-Tap Karis-Averaged Downsample Mip Chain ----
-      gl.useProgram(this.progDown);
-      const downTexLoc = gl.getUniformLocation(this.progDown, 'uTex');
-      const downTsLoc = gl.getUniformLocation(this.progDown, 'uTexelSize');
-      const downKarisLoc = gl.getUniformLocation(this.progDown, 'uUseKaris');
-
+      gl.useProgram(this.progDown.program);
+      const du = this.progDown.u;
       for (let i = 1; i < this.fbos.bloom.length; i++) {
         const src = this.fbos.bloom[i - 1];
         const dst = this.fbos.bloom[i];
@@ -1561,19 +1513,17 @@ void main() {
         gl.viewport(0, 0, dst.width, dst.height);
         gl.activeTexture(gl.TEXTURE0);
         gl.bindTexture(gl.TEXTURE_2D, src.tex);
-        gl.uniform1i(downTexLoc, 0);
-        gl.uniform2f(downTsLoc, 1 / src.width, 1 / src.height);
-        gl.uniform1i(downKarisLoc, i === 1 ? 1 : 0);
+        gl.uniform1i(du.uTex, 0);
+        gl.uniform2f(du.uTexelSize, 1 / src.width, 1 / src.height);
+        gl.uniform1i(du.uUseKaris, i === 1 ? 1 : 0);
         gl.drawArrays(gl.TRIANGLES, 0, 3);
       }
 
       // ---- PASS 3C: 9-Tap Smooth Tent Progressive Upsample ----
       gl.enable(gl.BLEND);
       gl.blendFunc(gl.ONE, gl.ONE);
-      gl.useProgram(this.progUp);
-      const upTexLoc = gl.getUniformLocation(this.progUp, 'uTex');
-      const upTsLoc = gl.getUniformLocation(this.progUp, 'uTexelSize');
-
+      gl.useProgram(this.progUp.program);
+      const uu = this.progUp.u;
       for (let i = this.fbos.bloom.length - 1; i > 0; i--) {
         const src = this.fbos.bloom[i];
         const dst = this.fbos.bloom[i - 1];
@@ -1581,8 +1531,8 @@ void main() {
         gl.viewport(0, 0, dst.width, dst.height);
         gl.activeTexture(gl.TEXTURE0);
         gl.bindTexture(gl.TEXTURE_2D, src.tex);
-        gl.uniform1i(upTexLoc, 0);
-        gl.uniform2f(upTsLoc, 1 / src.width, 1 / src.height);
+        gl.uniform1i(uu.uTex, 0);
+        gl.uniform2f(uu.uTexelSize, 1 / src.width, 1 / src.height);
         gl.drawArrays(gl.TRIANGLES, 0, 3);
       }
 
@@ -1590,21 +1540,21 @@ void main() {
       gl.disable(gl.BLEND);
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       gl.viewport(0, 0, this.width, this.height);
-      gl.useProgram(this.progComposite);
+      gl.useProgram(this.progComposite.program);
+      const cu = this.progComposite.u;
 
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, scene.tex);
-      gl.uniform1i(gl.getUniformLocation(this.progComposite, 'uSceneTex'), 0);
+      gl.uniform1i(cu.uSceneTex, 0);
 
       gl.activeTexture(gl.TEXTURE1);
       gl.bindTexture(gl.TEXTURE_2D, b0.tex);
-      gl.uniform1i(gl.getUniformLocation(this.progComposite, 'uBloomTex'), 1);
+      gl.uniform1i(cu.uBloomTex, 1);
 
       const bloomStr = 0.34 + this.intentOffset.accent * 0.10 + this.diveProgress * 0.18;
-      gl.uniform1f(gl.getUniformLocation(this.progComposite, 'uBloomStrength'), bloomStr);
-      gl.uniform1f(gl.getUniformLocation(this.progComposite, 'uDive'), this.diveProgress);
-      gl.uniform3fv(gl.getUniformLocation(this.progComposite, 'uDiveColor'), this.diveColor);
-
+      gl.uniform1f(cu.uBloomStrength, bloomStr);
+      gl.uniform1f(cu.uDive, this.diveProgress);
+      gl.uniform3fv(cu.uDiveColor, this.diveColor);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     }
   }

@@ -3,8 +3,8 @@
  *  Strict 4px spacing scale & accessible light / dark inner-page palettes
  * ============================================================================ */
 :root {
-  /* Typography */
-  --font-mono: 'JetBrains Mono', 'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', ui-monospace, SFMono-Regular, Menlo, monospace;
+  /* Typography — Zero-latency native CJK + crisp JetBrains Mono */
+  --font-mono: 'JetBrains Mono', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', ui-monospace, SFMono-Regular, Menlo, monospace;
   --font-quote: 'Kaiti SC', 'STKaiti', 'KaiTi', 'BiauKai', 'Songti SC', Georgia, serif;
 
   /* 4px Spacing Scale */
@@ -56,6 +56,13 @@
   --hairline: rgba(20, 26, 34, 0.08);
   --header-glass: rgba(247, 249, 250, 0.82);
 
+  /* 90/10 Harmony Code Syntax Tokens (Light) */
+  --syn-kw: #0F7D87;
+  --syn-fn: #365B8C;
+  --syn-str: #9A662A;
+  --syn-num: #8C5828;
+  --syn-comment: #7D8B99;
+
   /* View Transition ripple origin */
   --vt-x: 50vw;
   --vt-y: 50vh;
@@ -76,6 +83,13 @@ html[data-color-mode="dark"] {
   --accent-soft: rgba(94, 212, 216, 0.13);
   --hairline: rgba(236, 242, 247, 0.09);
   --header-glass: rgba(11, 17, 28, 0.82);
+
+  /* 90/10 Harmony Code Syntax Tokens (Dark) */
+  --syn-kw: #5ED4D8;
+  --syn-fn: #8AB4E8;
+  --syn-str: #DFBA84;
+  --syn-num: #E2BE8C;
+  --syn-comment: #66788E;
 }
 
 /* Base Reset */
