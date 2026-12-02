@@ -1,0 +1,29 @@
+{
+  "name": "alexanderzxy",
+  "themeName": "曜环 · Astrolabe",
+  "handle": "@alexanderzxy",
+  "tagline": "实时图形、系统工程与安静的数字器物",
+  "github": "https://github.com/alexanderzxy",
+  "location": "Shanghai",
+  "bio": "关注实时图形学、系统工程与克制优雅的数字产品设计。喜欢在代码与光影之间，打磨顺手且耐看的个人作品与笔记。",
+  "focus": "WebGL2 着色器 / 系统开发 / 交互动效 / 创意前端",
+  "stack": ["WebGL2 / GLSL", "TypeScript", "Rust", "C++ / Python", "CSS View Transitions"],
+  "now": "正在持续记录技术思考与实验项目，用纯 Markdown 维护这座零构建依赖的数字天文台。",
+  "links": [
+    {
+      "label": "GitHub",
+      "url": "https://github.com/alexanderzxy",
+      "note": "开源代码与项目主页"
+    },
+    {
+      "label": "Notes",
+      "url": "#/notes",
+      "note": "全部 Markdown 笔记归档"
+    },
+    {
+      "label": "Projects",
+      "url": "#/projects",
+      "note": "精选开源作品与实验"
+    }
+  ]
+}

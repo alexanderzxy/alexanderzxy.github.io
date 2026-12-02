@@ -1,0 +1,168 @@
+/* ============================================================================
+ *  DESIGN TOKENS — 90% Neutral Space + 10% Glacier Cyan Accent
+ *  Strict 4px spacing scale & accessible light / dark inner-page palettes
+ * ============================================================================ */
+:root {
+  /* Typography */
+  --font-mono: 'JetBrains Mono', 'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', ui-monospace, SFMono-Regular, Menlo, monospace;
+  --font-quote: 'Kaiti SC', 'STKaiti', 'KaiTi', 'BiauKai', 'Songti SC', Georgia, serif;
+
+  /* 4px Spacing Scale */
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-5: 20px;
+  --sp-6: 24px;
+  --sp-8: 32px;
+  --sp-10: 40px;
+  --sp-12: 48px;
+  --sp-16: 64px;
+  --sp-20: 80px;
+
+  /* Radii */
+  --r-sm: 8px;
+  --r-md: 12px;
+  --r-lg: 18px;
+  --r-xl: 24px;
+  --r-pill: 999px;
+
+  /* Motion */
+  --ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+
+  /* Portal Night Palette (Always Obsidian-Navy) */
+  --portal-bg: #060A12;
+  --portal-ink: #EEF3F8;
+  --portal-ink-soft: rgba(238, 243, 248, 0.68);
+  --portal-ink-muted: rgba(238, 243, 248, 0.42);
+  --portal-accent: #5ED4D8;
+  --portal-accent-soft: rgba(94, 212, 216, 0.14);
+  --portal-glass: rgba(10, 17, 30, 0.78);
+  --portal-hairline: rgba(238, 243, 248, 0.10);
+  --portal-hover: rgba(238, 243, 248, 0.06);
+
+  /* Inner Page — Mist Paper Light (Default) */
+  --surface: #F7F9FA;
+  --surface-subtle: #EDF2F5;
+  --surface-hover: rgba(20, 26, 34, 0.045);
+  --surface-code: #EDF3F6;
+  --ink: #141A22;
+  --ink-secondary: #3A4654;
+  --ink-muted: #6B7888;
+  --accent: #14919B;
+  --accent-hover: #0E757D;
+  --accent-soft: rgba(20, 145, 155, 0.11);
+  --hairline: rgba(20, 26, 34, 0.08);
+  --header-glass: rgba(247, 249, 250, 0.82);
+
+  /* View Transition ripple origin */
+  --vt-x: 50vw;
+  --vt-y: 50vh;
+  --vt-r: 100vmax;
+}
+
+/* Inner Page — Deep Slate Dark */
+html[data-color-mode="dark"] {
+  --surface: #0B111C;
+  --surface-subtle: #121A29;
+  --surface-hover: rgba(236, 242, 247, 0.055);
+  --surface-code: #101826;
+  --ink: #ECF2F7;
+  --ink-secondary: #C4D0DC;
+  --ink-muted: #7E8FA3;
+  --accent: #5ED4D8;
+  --accent-hover: #83E3E6;
+  --accent-soft: rgba(94, 212, 216, 0.13);
+  --hairline: rgba(236, 242, 247, 0.09);
+  --header-glass: rgba(11, 17, 28, 0.82);
+}
+
+/* Base Reset */
+*, *::before, *::after {
+  box-sizing: border-box;
+}
+
+html {
+  font-size: 16px;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+
+body {
+  margin: 0;
+  font-family: var(--font-mono);
+  background: var(--portal-bg);
+  color: var(--ink);
+  line-height: 1.75;
+  overflow-x: hidden;
+}
+
+body.is-portal {
+  overflow: hidden;
+  height: 100dvh;
+  background: var(--portal-bg);
+  color: var(--portal-ink);
+}
+
+body.is-editorial {
+  overflow-y: auto;
+  min-height: 100dvh;
+  background: var(--surface);
+  color: var(--ink);
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+button {
+  font-family: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+}
+
+button:focus-visible,
+a:focus-visible,
+input:focus-visible {
+  outline: 1.5px solid var(--accent);
+  outline-offset: 3px;
+  border-radius: var(--r-sm);
+}
+
+/* Theme Icon Visibility */
+html[data-color-mode="light"] .icon-sun { display: none; }
+html[data-color-mode="light"] .icon-moon { display: block; }
+html[data-color-mode="dark"] .icon-sun { display: block; }
+html[data-color-mode="dark"] .icon-moon { display: none; }
+
+/* View Transition Circular Theme Ripple */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+::view-transition-new(root) {
+  animation: theme-ripple 480ms var(--ease-spring) forwards;
+}
+
+@keyframes theme-ripple {
+  from {
+    clip-path: circle(0px at var(--vt-x) var(--vt-y));
+  }
+  to {
+    clip-path: circle(var(--vt-r) at var(--vt-x) var(--vt-y));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-new(root) {
+    animation-duration: 120ms;
+  }
+}
