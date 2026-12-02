@@ -884,8 +884,19 @@ body.is-editorial .editorial-shell {
   transform: scale(1.01);
 }
 
-/* Global Cmd+K Command Palette */
+/* Global Cmd+K Command Palette (Syncs with Portal Dark / Editorial Light & Dark) */
 .cmd-palette {
+  --cmd-backdrop: rgba(4, 8, 16, 0.56);
+  --cmd-bg: var(--portal-glass);
+  --cmd-ink: var(--portal-ink);
+  --cmd-ink-soft: var(--portal-ink-soft);
+  --cmd-ink-muted: var(--portal-ink-muted);
+  --cmd-accent: var(--portal-accent);
+  --cmd-accent-soft: var(--portal-accent-soft);
+  --cmd-hairline: var(--portal-hairline);
+  --cmd-hover: var(--portal-hover);
+  --cmd-shadow: 0 28px 80px rgba(2, 6, 14, 0.62);
+
   position: fixed;
   inset: 0;
   z-index: 100;
@@ -899,6 +910,34 @@ body.is-editorial .editorial-shell {
   transition: opacity 200ms var(--ease-spring), visibility 200ms;
 }
 
+/* Light-mode inner editorial page -> frosted mist-paper glass */
+html[data-color-mode="light"] body.is-editorial .cmd-palette {
+  --cmd-backdrop: rgba(20, 26, 34, 0.24);
+  --cmd-bg: rgba(247, 249, 250, 0.90);
+  --cmd-ink: var(--ink);
+  --cmd-ink-soft: var(--ink-secondary);
+  --cmd-ink-muted: var(--ink-muted);
+  --cmd-accent: var(--accent);
+  --cmd-accent-soft: var(--accent-soft);
+  --cmd-hairline: var(--hairline);
+  --cmd-hover: var(--surface-hover);
+  --cmd-shadow: 0 24px 64px rgba(15, 23, 34, 0.16);
+}
+
+/* Dark-mode inner editorial page -> frosted deep-slate glass */
+html[data-color-mode="dark"] body.is-editorial .cmd-palette {
+  --cmd-backdrop: rgba(4, 8, 16, 0.58);
+  --cmd-bg: rgba(13, 20, 34, 0.88);
+  --cmd-ink: var(--ink);
+  --cmd-ink-soft: var(--ink-secondary);
+  --cmd-ink-muted: var(--ink-muted);
+  --cmd-accent: var(--accent);
+  --cmd-accent-soft: var(--accent-soft);
+  --cmd-hairline: var(--hairline);
+  --cmd-hover: var(--surface-hover);
+  --cmd-shadow: 0 28px 80px rgba(2, 6, 14, 0.65);
+}
+
 .cmd-palette.is-open {
   opacity: 1;
   visibility: visible;
@@ -908,7 +947,7 @@ body.is-editorial .editorial-shell {
 .cmd-backdrop {
   position: absolute;
   inset: 0;
-  background: rgba(4, 8, 16, 0.56);
+  background: var(--cmd-backdrop);
   backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
 }
@@ -917,13 +956,13 @@ body.is-editorial .editorial-shell {
   position: relative;
   width: min(580px, 100%);
   border-radius: var(--r-xl);
-  background: var(--portal-glass);
-  color: var(--portal-ink);
+  background: var(--cmd-bg);
+  color: var(--cmd-ink);
   backdrop-filter: blur(30px) saturate(145%);
   -webkit-backdrop-filter: blur(30px) saturate(145%);
-  box-shadow: 0 28px 80px rgba(2, 6, 14, 0.62), inset 0 0 0 1px var(--portal-hairline);
+  box-shadow: var(--cmd-shadow), inset 0 0 0 1px var(--cmd-hairline);
   transform: translateY(10px) scale(0.985);
-  transition: transform 240ms var(--ease-spring);
+  transition: transform 240ms var(--ease-spring), background-color 220ms ease, color 220ms ease;
   overflow: hidden;
 }
 
@@ -936,13 +975,13 @@ body.is-editorial .editorial-shell {
   align-items: center;
   gap: var(--sp-3);
   padding: 14px 18px;
-  border-bottom: 1px solid var(--portal-hairline);
+  border-bottom: 1px solid var(--cmd-hairline);
 }
 
 .cmd-search-icon {
   width: 17px;
   height: 17px;
-  color: var(--portal-accent);
+  color: var(--cmd-accent);
   flex-shrink: 0;
 }
 
@@ -951,22 +990,22 @@ body.is-editorial .editorial-shell {
   min-width: 0;
   border: 0;
   background: transparent;
-  color: var(--portal-ink);
+  color: var(--cmd-ink);
   font-family: inherit;
   font-size: 14.5px;
   outline: none;
 }
 
 .cmd-input::placeholder {
-  color: var(--portal-ink-muted);
+  color: var(--cmd-ink-muted);
 }
 
 .cmd-esc {
   padding: 3px 8px;
   border-radius: 6px;
   font-size: 11px;
-  color: var(--portal-ink-muted);
-  background: var(--portal-hover);
+  color: var(--cmd-ink-muted);
+  background: var(--cmd-hover);
 }
 
 .cmd-results {
@@ -980,7 +1019,7 @@ body.is-editorial .editorial-shell {
   font-size: 11px;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: var(--portal-ink-muted);
+  color: var(--cmd-ink-muted);
 }
 
 .cmd-item {
@@ -991,7 +1030,7 @@ body.is-editorial .editorial-shell {
   gap: var(--sp-4);
   padding: 10px 12px;
   border-radius: var(--r-md);
-  color: var(--portal-ink-soft);
+  color: var(--cmd-ink-soft);
   text-align: left;
   font-size: 13.5px;
   transition: background-color 140ms ease, color 140ms ease;
@@ -999,25 +1038,25 @@ body.is-editorial .editorial-shell {
 
 .cmd-item.is-selected,
 .cmd-item:hover {
-  background: var(--portal-accent-soft);
-  color: var(--portal-ink);
+  background: var(--cmd-accent-soft);
+  color: var(--cmd-ink);
 }
 
 .cmd-item.is-selected .cmd-item-title {
-  color: var(--portal-accent);
+  color: var(--cmd-accent);
 }
 
 .cmd-item-meta {
   flex-shrink: 0;
   font-size: 11.5px;
-  color: var(--portal-ink-muted);
+  color: var(--cmd-ink-muted);
 }
 
 .cmd-empty {
   padding: var(--sp-8) var(--sp-4);
   text-align: center;
   font-size: 13px;
-  color: var(--portal-ink-muted);
+  color: var(--cmd-ink-muted);
 }
 
 .cmd-footer {
@@ -1025,15 +1064,15 @@ body.is-editorial .editorial-shell {
   align-items: center;
   gap: var(--sp-5);
   padding: 10px 18px;
-  border-top: 1px solid var(--portal-hairline);
+  border-top: 1px solid var(--cmd-hairline);
   font-size: 11.5px;
-  color: var(--portal-ink-muted);
+  color: var(--cmd-ink-muted);
 }
 
 .cmd-footer kbd {
   padding: 1px 5px;
   border-radius: 4px;
-  background: var(--portal-hover);
+  background: var(--cmd-hover);
   font-family: inherit;
   font-size: 10.5px;
 }
